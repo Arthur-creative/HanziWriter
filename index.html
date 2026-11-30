@@ -1073,463 +1073,138 @@
             return { strokes, medians };
         }
 
-        // 自訂 HanziWriter 字形載入器：優先載入台灣教育部標準筆順，生僻字無縫退回原字庫
-        function twMoeCharDataLoader(char, onLoad, onError) {
-            if (moeCharDataCache[char]) {
-                onLoad(moeCharDataCache[char]);
-                return;
-            }
-            const hexCode = char.codePointAt(0).toString(16).toLowerCase();
-            const moeUrl = `https://cdn.jsdelivr.net/gh/c9s/zh-stroke-data@master/utf8/${hexCode}.json`;
+        // =========================================================================
+        // 300 字 localStorage LRU 持久化筆順快取管理
+        // =========================================================================
+        const MOE_STROKE_LRU_INDEX_KEY = 'hanzi_moe_lru_index_v1';
+        const MOE_STROKE_ITEM_PREFIX = 'hanzi_moe_stroke_v1_';
+        const MOE_STROKE_LRU_LIMIT = 300;
 
-            fetch(moeUrl)
-                .then(res => {
-                    if (!res.ok) throw new Error('MOE stroke not found');
-                    return res.json();
-                })
-                .then(rawMoe => {
-                    const converted = convertMoeStrokeDataToHanziWriter(rawMoe);
-                    if (converted) {
-                        moeCharDataCache[char] = converted;
-                        charStrokeCountCache[char] = converted.strokes.length;
-                        onLoad(converted);
-                    } else {
-                        throw new Error('MOE stroke convert failed');
-                    }
-                })
-                .catch(() => {
-                    // 退回 HanziWriter 預設字庫
-                    fetch(`https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0/${encodeURIComponent(char)}.json`)
-                        .then(res => {
-                            if (!res.ok) throw new Error('Fallback not found');
-                            return res.json();
-                        })
-                        .then(data => {
-                            if (data && Array.isArray(data.strokes)) {
-                                moeCharDataCache[char] = data;
-                                if (!MOE_DICT_MAP[char]) {
-                                    charStrokeCountCache[char] = data.strokes.length;
-                                }
-                            }
-                            onLoad(data);
-                        })
-                        .catch(err => {
-                            if (onError) onError(err);
-                        });
-                });
+        function readMoeLruIndex() {
+            try {
+                const raw = localStorage.getItem(MOE_STROKE_LRU_INDEX_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
         }
 
-        // 0 延遲優先查詢內建台灣教育部常用字表，生僻字自動從同源字庫補齊
-        async function fetchCharMetadata(char) {
-            if (!char) return { radical: '無', strokes: -1 };
-
-            // 1. 優先命中內建台灣教育部標準字典 (0 延遲)
-            if (MOE_DICT_MAP[char]) {
-                charRadicalCache[char] = MOE_DICT_MAP[char].radical;
-                charStrokeCountCache[char] = MOE_DICT_MAP[char].strokes;
-                return { radical: charRadicalCache[char], strokes: charStrokeCountCache[char] };
-            }
-
-            // 2. 若已快取過則直接回傳
-            if (typeof charRadicalCache[char] === 'string' && typeof charStrokeCountCache[char] === 'number' && charStrokeCountCache[char] > 0) {
-                return { radical: charRadicalCache[char], strokes: charStrokeCountCache[char] };
-            }
-
-            // 3. 生僻字備援：從 HanziWriter 取得筆畫數 + Make Me a Hanzi 同源字典取得部首
+        function writeMoeLruIndex(list) {
             try {
-                const hwData = await HanziWriter.loadCharacterData(char, { charDataLoader: twMoeCharDataLoader });
-                if (hwData && Array.isArray(hwData.strokes) && hwData.strokes.length > 0) {
-                    charStrokeCountCache[char] = hwData.strokes.length;
+                localStorage.setItem(MOE_STROKE_LRU_INDEX_KEY, JSON.stringify(list));
+            } catch (e) {}
+        }
+
+        function getCachedMoeStrokeData(char) {
+            if (moeCharDataCache[char]) return moeCharDataCache[char];
+            try {
+                const raw = localStorage.getItem(MOE_STROKE_ITEM_PREFIX + char);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.strokes) && parsed.strokes.length > 0) {
+                    moeCharDataCache[char] = parsed;
+                    // 更新 LRU 順序至最新
+                    const idxList = readMoeLruIndex().filter(c => c !== char);
+                    idxList.push(char);
+                    writeMoeLruIndex(idxList);
+                    return parsed;
                 }
             } catch (e) {}
-
-            const fallbackRad = await loadMmaRadicalFallback(char);
-            charRadicalCache[char] = fallbackRad || '無';
-            if (typeof charStrokeCountCache[char] !== 'number') {
-                charStrokeCountCache[char] = -1;
-            }
-            return { radical: charRadicalCache[char], strokes: charStrokeCountCache[char] };
+            return null;
         }
 
-        // 確保多個漢字同時具備部首與筆畫數快取
-        async function ensureCharFullMetadata(chars) {
-            const validChars = chars.filter(c => /^[\u4e00-\u9fa5]$/.test(c));
-            if (validChars.length === 0) return false;
-            const missing = validChars.filter(c => typeof charRadicalCache[c] !== 'string' || typeof charStrokeCountCache[c] !== 'number');
-            if (missing.length === 0) return false;
-            await Promise.all(missing.map(c => fetchCharMetadata(c)));
-            return true;
-        }
-
-        // 依據台灣教育部部首與筆畫數，結合內建 MONSTER_ATTRIBUTE_RULES 計算屬系與攻擊力
-        function getMonsterStats(char) {
-            const moeEntry = MOE_DICT_MAP[char];
-            const strokes = moeEntry ? moeEntry.strokes : charStrokeCountCache[char];
-            const radical = normalizeRadical(moeEntry ? moeEntry.radical : (charRadicalCache[char] || '無'));
-            const elementKeys = ['fire', 'water', 'wood', 'metal', 'earth'];
-
-            let matchedRule = null;
-            for (const key of elementKeys) {
-                const rule = MONSTER_ATTRIBUTE_RULES[key];
-                if (rule && rule.radicals && radical && radical !== '無' && rule.radicals.includes(radical)) {
-                    matchedRule = rule;
-                    break;
+        function saveCachedMoeStrokeData(char, data) {
+            if (!char || !data || !Array.isArray(data.strokes) || data.strokes.length === 0) return;
+            moeCharDataCache[char] = data;
+            try {
+                let idxList = readMoeLruIndex().filter(c => c !== char);
+                while (idxList.length >= MOE_STROKE_LRU_LIMIT) {
+                    const oldest = idxList.shift();
+                    if (oldest) localStorage.removeItem(MOE_STROKE_ITEM_PREFIX + oldest);
                 }
-            }
-
-            // 只有 MONSTER_ATTRIBUTE_RULES 中有設定的部首才顯示對應屬性圖，沒有的顯示「無」系
-            const isInRules = Boolean(matchedRule);
-            const activeRule = matchedRule || MONSTER_ATTRIBUTE_RULES.defaultAttr;
-            const multiplier = typeof activeRule.multiplier === 'number' && activeRule.multiplier > 0 ? activeRule.multiplier : 1.0;
-            const hasValidStrokes = typeof strokes === 'number' && strokes > 0 && strokes < 999;
-            const atk = hasValidStrokes ? Math.round(strokes * 1000 * multiplier) : 0;
-
-            return {
-                attrName: activeRule.name,
-                attrIcon: isInRules ? activeRule.icon : '✨',
-                isInRules: isInRules,
-                elementDisplay: isInRules ? `${activeRule.icon}系` : '無系',
-                badgeClass: isInRules ? activeRule.badgeClass : 'bg-slate-100 text-slate-700 border-slate-300',
-                radical: radical,
-                strokes: hasValidStrokes ? strokes : null,
-                multiplier: multiplier,
-                atk: atk,
-                atkText: hasValidStrokes ? atk.toLocaleString() : '???'
-            };
-        }
-
-        // 更新訓練/挑戰或競賽畫面上方的怪獸屬性與戰力標籤
-        async function updateMonsterStatsBadge(char, targetElementId) {
-            const container = document.getElementById(targetElementId);
-            if (!container) return;
-
-            if (!char || !/^[\u4e00-\u9fa5]$/.test(char)) {
-                container.innerHTML = `
-                    <div class="bg-slate-100/90 border border-slate-300 text-slate-600 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                        <span>?部 ?畫</span>
-                        <span class="text-slate-300">|</span>
-                        <span>無系</span>
-                        <span class="text-slate-300">|</span>
-                        <span class="text-rose-600">⚔️ --</span>
-                    </div>
-                `;
-                return;
-            }
-
-            // 若不在內建常用字表中才顯示短暫偵測提示
-            if (!MOE_DICT_MAP[char] && !charRadicalCache[char]) {
-                container.innerHTML = `
-                    <div class="bg-slate-100/90 border border-slate-300 text-slate-500 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                        <span>🔍 偵測怪獸屬性中...</span>
-                    </div>
-                `;
-            }
-
-            await ensureCharFullMetadata([char]);
-            const stats = getMonsterStats(char);
-            const radicalDisplay = (stats.radical && stats.radical !== '無') ? `${stats.radical}部` : '?部';
-            const strokeDisplay = stats.strokes ? `${stats.strokes}畫` : '?畫';
-
-            container.innerHTML = `
-                <div class="${stats.badgeClass} border px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs transition-all">
-                    <span>${radicalDisplay} ${strokeDisplay}</span>
-                    <span class="opacity-40">|</span>
-                    <span>${stats.elementDisplay}</span>
-                    <span class="opacity-40">|</span>
-                    <span class="text-rose-700">⚔️ ${stats.atkText}</span>
-                </div>
-            `;
-        }
-
-        // 從 Firebase 即時監聽並同步管理者維護的 monster_rules/default 部首屬性判斷表
-        window.loadCloudMonsterRules = async function() {
-            if (!window.db || !window.doc || !window.getDoc) return;
-
-            // 將字串或陣列自動拆解成不重複的單一漢字部首陣列
-            const parseRadicalList = (rawInput) => {
-                const chars = [];
-                const extract = (val) => {
-                    if (typeof val === 'string') {
-                        const matched = val.match(/[\u4e00-\u9fa5\u3400-\u4dbf\u2e80-\u2eff]/g);
-                        if (matched) chars.push(...matched);
-                    } else if (Array.isArray(val)) {
-                        val.forEach(extract);
+                idxList.push(char);
+                localStorage.setItem(MOE_STROKE_ITEM_PREFIX + char, JSON.stringify(data));
+                writeMoeLruIndex(idxList);
+            } catch (e) {
+                // 若瀏覽器空間滿載 (QuotaExceededError)，主動清理最舊 30 筆後重試一次
+                try {
+                    let idxList = readMoeLruIndex().filter(c => c !== char);
+                    const evictCount = Math.min(30, idxList.length);
+                    for (let i = 0; i < evictCount; i++) {
+                        const oldChar = idxList.shift();
+                        if (oldChar) localStorage.removeItem(MOE_STROKE_ITEM_PREFIX + oldChar);
                     }
-                };
-                extract(rawInput);
-                return Array.from(new Set(chars));
-            };
+                    idxList.push(char);
+                    localStorage.setItem(MOE_STROKE_ITEM_PREFIX + char, JSON.stringify(data));
+                    writeMoeLruIndex(idxList);
+                } catch (err) {}
+            }
+        }
 
-            const applyRulesSnapshot = (data) => {
-                if (!data || typeof data !== 'object') return;
-                const keys = ['fire', 'water', 'wood', 'metal', 'earth'];
-                keys.forEach(k => {
-                    if (data[k] && typeof data[k] === 'object') {
-                        MONSTER_ATTRIBUTE_RULES[k].radicals = data[k].radicals !== undefined ? parseRadicalList(data[k].radicals) : [];
-                        if (typeof data[k].multiplier === 'number' && data[k].multiplier > 0) {
-                            MONSTER_ATTRIBUTE_RULES[k].multiplier = data[k].multiplier;
-                        } else {
-                            MONSTER_ATTRIBUTE_RULES[k].multiplier = 1.0;
+        // 載入 HanziWriter 原生備援字庫
+        function fetchFallbackHanziWriterData(char, onLoad, onError) {
+            fetch(`https://cdn.jsdelivr.net/npm/hanzi-writer-data@2.0/${encodeURIComponent(char)}.json`)
+                .then(res => {
+                    if (!res.ok) throw new Error('Fallback not found');
+                    return res.json();
+                })
+                .then(data => {
+                    if (data && Array.isArray(data.strokes)) {
+                        moeCharDataCache[char] = data;
+                        if (!MOE_DICT_MAP[char]) {
+                            charStrokeCountCache[char] = data.strokes.length;
                         }
-                    } else {
-                        MONSTER_ATTRIBUTE_RULES[k].radicals = [];
-                        MONSTER_ATTRIBUTE_RULES[k].multiplier = 1.0;
                     }
+                    onLoad(data);
+                })
+                .catch(err => {
+                    if (onError) onError(err);
                 });
-                if (typeof data.defaultMultiplier === 'number' && data.defaultMultiplier > 0) {
-                    MONSTER_ATTRIBUTE_RULES.defaultAttr.multiplier = data.defaultMultiplier;
-                } else {
-                    MONSTER_ATTRIBUTE_RULES.defaultAttr.multiplier = 1.0;
+        }
+
+        // 自訂 HanziWriter 字形載入器：
+        // - 在台灣教育部 4,808 常用字表 (MOE_DICT_MAP) 內：優先讀 300 字 LRU 快取或載入台灣教育部筆順 (zh-stroke-data)
+        // - 不在表內的生僻字：0ms 跳過 zh-stroke-data，直接連 hanzi-writer-data 備援
+        function twMoeCharDataLoader(char, onLoad, onError) {
+            const isMoeStandardChar = Boolean(MOE_DICT_MAP[char]);
+
+            if (isMoeStandardChar) {
+                const cached = getCachedMoeStrokeData(char);
+                if (cached) {
+                    charStrokeCountCache[char] = MOE_DICT_MAP[char].strokes;
+                    onLoad(cached);
+                    return;
                 }
-                if (currentChar) updateMonsterStatsBadge(currentChar, 'learning-monster-stats');
-                if (isCompeting && compCurrentChar) updateMonsterStatsBadge(compCurrentChar, 'comp-monster-stats');
-                if (currentTab === 'vault') renderVaultGrid();
-            };
 
-            const primaryDocRef = window.doc(window.db, 'monster_rules', 'default');
+                const hexCode = char.codePointAt(0).toString(16).toLowerCase();
+                const moeUrl = `https://cdn.jsdelivr.net/gh/c9s/zh-stroke-data@master/utf8/${hexCode}.json`;
 
-            if (window.onSnapshot && !monsterRulesUnsub) {
-                try {
-                    monsterRulesUnsub = window.onSnapshot(primaryDocRef, (snap) => {
-                        if (snap.exists()) {
-                            applyRulesSnapshot(snap.data());
+                fetch(moeUrl)
+                    .then(res => {
+                        if (!res.ok) throw new Error('MOE stroke not found');
+                        return res.json();
+                    })
+                    .then(rawMoe => {
+                        const converted = convertMoeStrokeDataToHanziWriter(rawMoe);
+                        if (converted) {
+                            saveCachedMoeStrokeData(char, converted);
+                            charStrokeCountCache[char] = MOE_DICT_MAP[char].strokes;
+                            onLoad(converted);
+                        } else {
+                            throw new Error('MOE stroke convert failed');
                         }
-                    }, (err) => {
-                        console.warn('即時監聽 monster_rules 失敗:', err);
+                    })
+                    .catch(() => {
+                        fetchFallbackHanziWriterData(char, onLoad, onError);
                     });
-                } catch (e) {
-                    console.warn('建立 monster_rules 監聽失敗:', e);
+            } else {
+                // 非在 4,808 常用字表內的生僻字：0ms 直接走 hanzi-writer-data 備援
+                if (moeCharDataCache[char]) {
+                    onLoad(moeCharDataCache[char]);
+                    return;
                 }
-            }
-
-            const candidateDocs = [
-                primaryDocRef,
-                window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'monster_rules', 'default')
-            ];
-
-            for (const docRef of candidateDocs) {
-                try {
-                    const snap = await window.getDoc(docRef);
-                    if (snap.exists()) {
-                        applyRulesSnapshot(snap.data());
-                        break;
-                    }
-                } catch (e) {
-                    console.warn('讀取雲端屬性判斷表失敗:', e);
-                }
-            }
-        };
-
-        // 依據累計獲得的星星總數回傳 10 階稱號徽章（由高到低）
-        function getVaultLevelBadge(totalStars) {
-            if (totalStars >= 400) return '漢字大帝 👑';
-            if (totalStars >= 300) return '漢字統帥 🎖️';
-            if (totalStars >= 210) return '漢字將軍 ⚔️';
-            if (totalStars >= 150) return '漢字英雄 🦸';
-            if (totalStars >= 100) return '漢字宗師 🐉';
-            if (totalStars >= 65) return '漢字大師 🏆';
-            if (totalStars >= 40) return '漢字達人 🔥';
-            if (totalStars >= 20) return '漢字好手 🌟';
-            if (totalStars >= 8) return '漢字學徒 📘';
-            return '漢字小菜鳥 🐣';
-        }
-
-        // 依據筆畫數回傳星等 (1~5星，查無筆畫資料為 0 代表謎之怪獸)
-        function getCharStarRating(strokes) {
-            if (typeof strokes !== 'number' || strokes <= 0 || strokes >= 999) return 0;
-            if (strokes >= 25) return 5;
-            if (strokes >= 21) return 4;
-            if (strokes >= 16) return 3;
-            if (strokes >= 10) return 2;
-            return 1;
-        }
-
-        // 計算字庫的總星數與各星等張數統計
-        function computeVaultStarStats(chars) {
-            const starCounts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
-            let totalStars = 0;
-            chars.forEach(c => {
-                const stars = getCharStarRating(charStrokeCountCache[c]);
-                starCounts[stars] = (starCounts[stars] || 0) + 1;
-                totalStars += stars;
-            });
-            return { totalStars, starCounts };
-        }
-
-        // 查詢並快取各漢字筆畫數（優先透過萌典 Moedict API 取得筆畫與部首）
-        async function ensureCharStrokeCounts(chars) {
-            return await ensureCharFullMetadata(chars);
-        }
-
-        // 顯示登入或系統提示橫幅
-        window.showAuthNotice = function(msg) {
-            const banner = document.getElementById('auth-notice-banner');
-            const textEl = document.getElementById('auth-notice-text');
-            if (banner && textEl) {
-                textEl.innerText = msg;
-                banner.classList.remove('hidden');
-            }
-        };
-
-        // 開啟與關閉遊戲說明彈跳視窗
-        function openGameGuide() {
-            const modal = document.getElementById('game-guide-modal');
-            if (modal) modal.classList.remove('hidden');
-        }
-
-        function closeGameGuide() {
-            const modal = document.getElementById('game-guide-modal');
-            if (modal) modal.classList.add('hidden');
-        }
-
-        // 登出時重置本機字庫顯示
-        window.resetLocalUserVault = function() {
-            unlockedVault.clear();
-            if (currentTab === 'vault') renderVaultGrid();
-        };
-
-        // 從 Firestore 動態讀取 word_banks 雲端競賽題庫 (自動掃描整個集合與常見路徑，支援純文字字串與陣列格式)
-        window.loadCloudWordBanks = async function() {
-            if (!window.db || !window.collection || !window.getDocs) return { loaded: false, reason: '資料庫尚未初始化' };
-
-            const extractCharsFromObj = (obj) => {
-                let text = '';
-                const walk = (val) => {
-                    if (typeof val === 'string') {
-                        text += val;
-                    } else if (Array.isArray(val)) {
-                        val.forEach(walk);
-                    } else if (val && typeof val === 'object') {
-                        Object.values(val).forEach(walk);
-                    }
-                };
-                walk(obj);
-                const matched = text.match(/[\u4e00-\u9fa5]/g);
-                return matched ? Array.from(new Set(matched)) : [];
-            };
-
-            const mapDocIdToLevel = (id) => {
-                const lower = String(id || '').trim().toLowerCase();
-                if (lower.includes('easy') || lower.includes('初')) return 'easy';
-                if (lower.includes('med') || lower.includes('中')) return 'medium';
-                if (lower.includes('hard') || lower.includes('高')) return 'hard';
-                return null;
-            };
-
-            const candidateCollections = [
-                window.collection(window.db, 'word_banks'),
-                window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'word_banks')
-            ];
-
-            let anyUpdated = false;
-            let lastError = '';
-
-            for (const colRef of candidateCollections) {
-                try {
-                    const snap = await window.getDocs(colRef);
-                    if (!snap.empty) {
-                        snap.forEach(docSnap => {
-                            const lvl = mapDocIdToLevel(docSnap.id);
-                            if (lvl) {
-                                const chars = extractCharsFromObj(docSnap.data());
-                                if (chars.length > 0) {
-                                    WORD_BANKS[lvl] = chars;
-                                    anyUpdated = true;
-                                }
-                            }
-                        });
-                    }
-                } catch (e) {
-                    lastError = e && e.message ? e.message : String(e);
-                    console.warn('讀取雲端題庫集合失敗:', e);
-                }
-            }
-
-            return { loaded: anyUpdated, reason: lastError };
-        };
-
-        window.onload = function () {
-            canvas = document.getElementById('user-canvas');
-            ctx = canvas.getContext('2d');
-            document.getElementById('char-input').value = currentChar;
-
-            resizeCanvas();
-            initDrawingListeners();
-            loadCharacter(currentChar);
-
-            // 初始化雲端 Auth 與監聽
-            if (window.initAuth) window.initAuth();
-
-            window.onUserLogin = function(user) {
-                const userDisplay = document.getElementById('user-display');
-                const btnLogin = document.getElementById('btn-google-login');
-                const btnLogout = document.getElementById('btn-google-logout');
-                const isGoogleUser = user && !user.isAnonymous;
-
-                if (userDisplay) {
-                    if (isGoogleUser) {
-                        const displayName = user.displayName || user.email || 'Google 學員';
-                        const avatarHtml = user.photoURL 
-                            ? `<img src="${user.photoURL}" alt="avatar" class="w-4 h-4 rounded-full inline-block" onerror="this.style.display='none'">` 
-                            : '👤';
-                        userDisplay.innerHTML = `${avatarHtml} <span class="max-w-[90px] sm:max-w-[140px] truncate">${displayName}</span>`;
-                        userDisplay.className = "text-xs font-bold bg-blue-50 text-child-blue px-2.5 py-1 rounded-full border border-blue-200 flex items-center gap-1.5";
-                    } else {
-                        userDisplay.innerText = '👤 訪客模式';
-                        userDisplay.className = "text-xs font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full border border-slate-200 flex items-center gap-1";
-                    }
-                }
-
-                if (btnLogin && btnLogout) {
-                    if (isGoogleUser) {
-                        btnLogin.classList.add('hidden');
-                        btnLogout.classList.remove('hidden');
-                    } else {
-                        btnLogin.classList.remove('hidden');
-                        btnLogout.classList.add('hidden');
-                    }
-                }
-
-                unlockedVault.clear();
-                window.loadCloudWordBanks();
-                syncCloudVault();
-                listenLeaderboard();
-                listenVaultLeaderboard();
-            };
-        };
-
-        // 頁籤切換控制
-        function switchTab(tabId) {
-            currentTab = tabId.replace('tab-', '');
-            
-            // UI 按鈕切換高亮
-            document.querySelectorAll('.tab-btn').forEach(btn => {
-                btn.className = 'tab-btn btn-3d py-3 px-1 rounded-xl font-black text-sm sm:text-base bg-slate-100 text-slate-700 border border-slate-300 flex items-center justify-center gap-1';
-            });
-            document.getElementById(`nav-${currentTab}`).className = 'tab-btn btn-3d py-3 px-1 rounded-xl font-black text-sm sm:text-base bg-child-blue text-white border border-blue-600 flex items-center justify-center gap-1';
-
-            // 畫面隱藏與顯示
-            document.getElementById('main-learning-view').classList.add('hidden');
-            document.getElementById('tab-competition-view').classList.add('hidden');
-            document.getElementById('tab-vault-view').classList.add('hidden');
-
-            // 離開或重新進入競賽分頁時，一律重置為未開啟米字格的初始狀態
-            quitCompetition();
-
-            if (currentTab === 'practice' || currentTab === 'challenge') {
-                document.getElementById('main-learning-view').classList.remove('hidden');
-                document.getElementById('control-buttons-group').classList.remove('hidden');
-                
-                const isChallenge = currentTab === 'challenge';
-                toggleChallengeUIDisabled(isChallenge);
-
-                updatePromptByInput();
-                clearAllContent();
-            } else if (currentTab === 'competition') {
-                document.getElementById('tab-competition-view').classList.remove('hidden');
-            } else if (currentTab === 'vault') {
-                document.getElementById('tab-vault-view').classList.remove('hidden');
-                renderVaultGrid();
+                fetchFallbackHanziWriterData(char, onLoad, onError);
             }
         }
 
@@ -1722,6 +1397,21 @@
             }, 650);
         }
 
+        // 競賽背景預載下 3 題的筆順與部首屬性資料（不影響當前作答流暢度）
+        function preloadUpcomingCompWords(count = 3) {
+            if (!Array.isArray(compWordBank) || compWordBank.length === 0) return;
+            const upcoming = compWordBank.slice(-count);
+            for (const ch of upcoming) {
+                if (!ch || !/^[\u4e00-\u9fa5]$/.test(ch)) continue;
+                // 1. 預載筆順資料（會自動寫入記憶體與 300 字 localStorage LRU 快取）
+                twMoeCharDataLoader(ch, () => {}, () => {});
+                // 2. 若不在內建 4,808 常用字表內，同步預載部首與總筆畫屬性
+                if (!MOE_DICT_MAP[ch]) {
+                    ensureCharFullMetadata([ch]);
+                }
+            }
+        }
+
         function nextCompetitionWord() {
             if (compWordBank.length === 0) {
                 endCompetition(true);
@@ -1732,6 +1422,8 @@
             updateCompFeedback(`總共3次錯誤機會 ｜ 累計錯誤 ${compMistakes} / 3 次`);
             updateMonsterStatsBadge(compCurrentChar, 'comp-monster-stats');
             initCompWriter(compCurrentChar);
+            // 背景預抓接下來 3 題的筆順與部首屬性資料
+            preloadUpcomingCompWords(3);
         }
 
         function initCompWriter(char) {
@@ -2401,8 +2093,264 @@
             }
         }
 
+        // =========================================================================
+        // 補全遺漏之核心初始化、分頁切換、怪獸屬性戰力與星等計算函式
+        // =========================================================================
+        window.showAuthNotice = function(msg) {
+            const banner = document.getElementById('auth-notice-banner');
+            const textEl = document.getElementById('auth-notice-text');
+            if (banner && textEl) {
+                textEl.innerText = msg;
+                banner.classList.remove('hidden');
+            }
+        };
+
+        window.resetLocalUserVault = function() {
+            unlockedVault.clear();
+            if (currentTab === 'vault') renderVaultGrid();
+        };
+
+        window.onUserLogin = async function(user) {
+            const userDisplay = document.getElementById('user-display');
+            const btnLogin = document.getElementById('btn-google-login');
+            const btnLogout = document.getElementById('btn-google-logout');
+            if (!user.isAnonymous) {
+                if (userDisplay) userDisplay.innerText = `🎓 ${user.displayName || user.email || '學員'}`;
+                if (btnLogin) btnLogin.classList.add('hidden');
+                if (btnLogout) btnLogout.classList.remove('hidden');
+            } else {
+                if (userDisplay) userDisplay.innerText = '👤 訪客模式';
+                if (btnLogin) btnLogin.classList.remove('hidden');
+                if (btnLogout) btnLogout.classList.add('hidden');
+            }
+            await syncCloudVault();
+            if (window.loadCloudWordBanks) await window.loadCloudWordBanks();
+            if (window.listenLeaderboard) window.listenLeaderboard();
+            if (window.listenVaultLeaderboard) window.listenVaultLeaderboard();
+        };
+
+        window.loadCloudWordBanks = async function() {
+            if (!window.db) return { loaded: false, reason: 'DB未連線' };
+            try {
+                const bankRef = window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'config', 'word_banks');
+                const snap = await window.getDoc(bankRef);
+                if (snap.exists()) {
+                    const data = snap.data();
+                    ['easy', 'medium', 'hard'].forEach(lvl => {
+                        if (Array.isArray(data[lvl]) && data[lvl].length > 0) {
+                            WORD_BANKS[lvl] = data[lvl];
+                        }
+                    });
+                    return { loaded: true };
+                }
+                return { loaded: false, reason: '無雲端自訂題庫' };
+            } catch (e) {
+                return { loaded: false, reason: e.message || '讀取失敗' };
+            }
+        };
+
+        function openGameGuide() {
+            const modal = document.getElementById('game-guide-modal');
+            if (modal) modal.classList.remove('hidden');
+        }
+
+        function closeGameGuide() {
+            const modal = document.getElementById('game-guide-modal');
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function switchTab(tabId) {
+            const targetName = tabId.replace('tab-', '');
+            currentTab = targetName;
+
+            if (isCompeting && targetName !== 'competition') {
+                quitCompetition();
+            }
+
+            // 更新分頁按鈕樣式
+            const navMap = {
+                practice: document.getElementById('nav-practice'),
+                challenge: document.getElementById('nav-challenge'),
+                competition: document.getElementById('nav-competition'),
+                vault: document.getElementById('nav-vault')
+            };
+            Object.entries(navMap).forEach(([key, btn]) => {
+                if (!btn) return;
+                if (key === targetName) {
+                    btn.className = 'tab-btn btn-3d py-3 px-1 rounded-xl font-black text-sm sm:text-base bg-child-blue text-white border border-blue-600 flex items-center justify-center gap-1';
+                } else {
+                    btn.className = 'tab-btn btn-3d py-3 px-1 rounded-xl font-black text-sm sm:text-base bg-slate-100 text-slate-700 border border-slate-300 flex items-center justify-center gap-1';
+                }
+            });
+
+            const mainView = document.getElementById('main-learning-view');
+            const compView = document.getElementById('tab-competition-view');
+            const vaultView = document.getElementById('tab-vault-view');
+
+            if (targetName === 'practice' || targetName === 'challenge') {
+                mainView.classList.remove('hidden');
+                compView.classList.add('hidden');
+                vaultView.classList.add('hidden');
+                toggleChallengeUIDisabled(targetName === 'challenge');
+                resizeCanvas();
+                if (currentChar) {
+                    loadCharacter(currentChar);
+                } else {
+                    updatePromptByInput();
+                }
+            } else if (targetName === 'competition') {
+                mainView.classList.add('hidden');
+                compView.classList.remove('hidden');
+                vaultView.classList.add('hidden');
+            } else if (targetName === 'vault') {
+                mainView.classList.add('hidden');
+                compView.classList.add('hidden');
+                vaultView.classList.remove('hidden');
+                renderVaultGrid();
+            }
+        }
+
+        function getCharStarRating(strokes) {
+            if (typeof strokes !== 'number' || strokes <= 0) return 0;
+            if (strokes >= 18) return 5;
+            if (strokes >= 14) return 4;
+            if (strokes >= 10) return 3;
+            if (strokes >= 6) return 2;
+            return 1;
+        }
+
+        function computeVaultStarStats(chars) {
+            let totalStars = 0;
+            const starCounts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0, 0: 0 };
+            for (const ch of chars) {
+                const s = getCharStarRating(charStrokeCountCache[ch]);
+                starCounts[s] = (starCounts[s] || 0) + 1;
+                totalStars += s;
+            }
+            return { totalStars, starCounts };
+        }
+
+        function getVaultLevelBadge(totalStars) {
+            if (totalStars >= 200) return '漢字大宗師 👑';
+            if (totalStars >= 120) return '文字魔導士 🧙';
+            if (totalStars >= 60) return '筆順騎士 🛡️';
+            if (totalStars >= 25) return '漢字見習生 ⚔️';
+            return '漢字小菜鳥 🐣';
+        }
+
+        function getAttributeByRadical(radical) {
+            const norm = normalizeRadical(radical);
+            for (const key of ['fire', 'water', 'wood', 'metal', 'earth']) {
+                if (MONSTER_ATTRIBUTE_RULES[key].radicals.includes(norm)) {
+                    return MONSTER_ATTRIBUTE_RULES[key];
+                }
+            }
+            return MONSTER_ATTRIBUTE_RULES.defaultAttr;
+        }
+
+        function getMonsterStats(char) {
+            const moeInfo = MOE_DICT_MAP[char];
+            const strokes = moeInfo ? moeInfo.strokes : (charStrokeCountCache[char] || 0);
+            const radical = moeInfo ? moeInfo.radical : (charRadicalCache[char] || '無');
+            const attr = getAttributeByRadical(radical);
+            const atkVal = strokes > 0 ? Math.round(strokes * 10 * attr.multiplier) : 0;
+            return {
+                radical,
+                strokes,
+                attrName: attr.name,
+                attrIcon: attr.icon,
+                badgeClass: attr.badgeClass,
+                atkText: atkVal > 0 ? `${atkVal}` : '--'
+            };
+        }
+
+        async function ensureCharStrokeCounts(chars) {
+            return ensureCharFullMetadata(chars);
+        }
+
+        async function ensureCharFullMetadata(chars) {
+            let updated = false;
+            for (const ch of chars) {
+                if (MOE_DICT_MAP[ch]) {
+                    if (charStrokeCountCache[ch] !== MOE_DICT_MAP[ch].strokes) {
+                        charStrokeCountCache[ch] = MOE_DICT_MAP[ch].strokes;
+                        updated = true;
+                    }
+                    if (charRadicalCache[ch] !== MOE_DICT_MAP[ch].radical) {
+                        charRadicalCache[ch] = MOE_DICT_MAP[ch].radical;
+                        updated = true;
+                    }
+                    continue;
+                }
+                if (typeof charRadicalCache[ch] !== 'string') {
+                    const rad = await loadMmaRadicalFallback(ch);
+                    charRadicalCache[ch] = rad;
+                    updated = true;
+                }
+                if (typeof charStrokeCountCache[ch] !== 'number') {
+                    await new Promise(resolve => {
+                        twMoeCharDataLoader(ch, (data) => {
+                            if (data && Array.isArray(data.strokes)) {
+                                charStrokeCountCache[ch] = data.strokes.length;
+                                updated = true;
+                            }
+                            resolve();
+                        }, () => resolve());
+                    });
+                }
+            }
+            return updated;
+        }
+
+        async function updateMonsterStatsBadge(char, containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            if (!char || !/^[\u4e00-\u9fa5]$/.test(char)) {
+                container.innerHTML = `
+                    <div class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
+                        <span>?部 ?畫</span>
+                        <span class="text-slate-300">|</span>
+                        <span>無系</span>
+                        <span class="text-slate-300">|</span>
+                        <span class="text-rose-600">⚔️ --</span>
+                    </div>
+                `;
+                return;
+            }
+
+            if (!MOE_DICT_MAP[char]) {
+                await ensureCharFullMetadata([char]);
+            }
+
+            const stats = getMonsterStats(char);
+            const strokeText = stats.strokes > 0 ? `${stats.strokes}畫` : '?畫';
+            container.innerHTML = `
+                <div class="${stats.badgeClass} border px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
+                    <span>${stats.radical}部 ${strokeText}</span>
+                    <span class="opacity-40">|</span>
+                    <span>${stats.attrIcon} ${stats.attrName}系</span>
+                    <span class="opacity-40">|</span>
+                    <span class="text-rose-600">⚔️ ${stats.atkText}</span>
+                </div>
+            `;
+        }
+
         window.addEventListener('resize', () => {
             resizeCanvas();
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            canvas = document.getElementById('user-canvas');
+            if (canvas) {
+                ctx = canvas.getContext('2d');
+                resizeCanvas();
+                initDrawingListeners();
+            }
+            const inputEl = document.getElementById('char-input');
+            if (inputEl) inputEl.value = currentChar;
+            loadCharacter(currentChar);
+            if (window.initAuth) window.initAuth();
         });
     </script>
 </body>
