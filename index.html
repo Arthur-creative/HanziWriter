@@ -364,12 +364,12 @@
 
         <!-- 漢字怪獸屬性與戰力偵測標籤 (訓練 / 挑戰共用) -->
         <div id="learning-monster-stats" class="w-full max-w-[360px] flex items-center justify-center">
-            <div class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                <span>?部 ?畫</span>
-                <span class="text-slate-300">|</span>
-                <span>無屬性</span>
-                <span class="text-slate-300">|</span>
-                <span class="text-rose-600">⚔️ --</span>
+            <div style="width: calc(13em + 2.5rem);" class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap">
+                <span>?部</span>
+                <span class="text-slate-300">｜</span>
+                <span>?系</span>
+                <span class="text-slate-300">｜</span>
+                <span class="text-rose-600">⚔️?</span>
             </div>
         </div>
 
@@ -505,12 +505,12 @@
 
             <!-- 競賽怪獸屬性與戰力偵測標籤 -->
             <div id="comp-monster-stats" class="w-full flex items-center justify-center">
-                <div class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                    <span>?部 ?畫</span>
-                    <span class="text-slate-300">|</span>
-                    <span>無系</span>
-                    <span class="text-slate-300">|</span>
-                    <span class="text-rose-600">⚔️ --</span>
+                <div style="width: calc(13em + 2.5rem);" class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap">
+                    <span>?部</span>
+                    <span class="text-slate-300">｜</span>
+                    <span>?系</span>
+                    <span class="text-slate-300">｜</span>
+                    <span class="text-rose-600">⚔️?</span>
                 </div>
             </div>
 
@@ -686,40 +686,82 @@
             fire: {
                 name: '火',
                 icon: '🔥',
-                multiplier: 1.5,
+                multiplier: 1.55,
                 badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
-                radicals: '火灬日光心忄赤馬'
+                radicals: '火日'
             },
             water: {
                 name: '水',
                 icon: '💧',
                 multiplier: 1.4,
                 badgeClass: 'bg-sky-100 text-sky-800 border-sky-300',
-                radicals: '水氵冫雨魚舟川泉'
+                radicals: '水雨巛'
             },
             wood: {
                 name: '木',
                 icon: '🌿',
                 multiplier: 1.2,
                 badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-                radicals: '木艸艹竹禾米林森瓜麻麥豆'
+                radicals: '木艸竹禾米瓜麻麥豆黍'
             },
             metal: {
                 name: '金',
                 icon: '⚔️',
-                multiplier: 1.6,
+                multiplier: 1.65,
                 badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
-                radicals: '金钅刀刂戈矛矢斤車玉王貝'
+                radicals: '金刀戈矛矢斤殳'
             },
             earth: {
                 name: '土',
                 icon: '🪨',
                 multiplier: 1.1,
                 badgeClass: 'bg-stone-200 text-stone-800 border-stone-400',
-                radicals: '土山石田阜阝厂穴瓦皿'
+                radicals: '土山石田阜厂穴瓦皿'
+            },
+            wind: {
+                name: '風',
+                icon: '🌪️',
+                multiplier: 1.3,
+                badgeClass: 'bg-teal-100 text-teal-800 border-teal-300',
+                radicals: '風飛'
+            },
+            god: {
+                name: '神',
+                icon: '🌟',
+                multiplier: 1.8,
+                badgeClass: 'bg-yellow-100 text-yellow-900 border-yellow-400',
+                radicals: '示王龍'
+            },
+            ice: {
+                name: '冰',
+                icon: '❄️',
+                multiplier: 1.4,
+                badgeClass: 'bg-cyan-100 text-cyan-800 border-cyan-300',
+                radicals: '冫'
+            },
+            king: {
+                name: '王',
+                icon: '👑',
+                multiplier: 1.7,
+                badgeClass: 'bg-purple-100 text-purple-800 border-purple-300',
+                radicals: '力大玉王'
+            },
+            beast: {
+                name: '獸',
+                icon: '🐾',
+                multiplier: 1.3,
+                badgeClass: 'bg-orange-100 text-orange-800 border-orange-300',
+                radicals: '牛犬羊虍豕豸隹魚馬鳥鹿鼠龜'
+            },
+            spirit: {
+                name: '靈',
+                icon: '👻',
+                multiplier: 1.55,
+                badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-300',
+                radicals: '鬼'
             },
             defaultAttr: {
-                name: '無',
+                name: '普',
                 icon: '✨',
                 multiplier: 1.0,
                 badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
@@ -1843,7 +1885,7 @@
                                 </div>
                                 <div class="vault-brush-font text-3xl sm:text-4xl ${sec.textClass} select-none my-0.5">${char}</div>
                                 <div class="w-full bg-slate-900/80 text-amber-200 text-[10px] sm:text-[11px] font-black px-1 py-0.5 rounded-md text-center tracking-tight truncate">
-                                    ⚔️ ${stats.atkText}
+                                 ${stats.atkText}
                                 </div>
                             </div>
                         `;}).join('')}
@@ -2230,17 +2272,23 @@
             return { totalStars, starCounts };
         }
 
+        // 依據累計獲得的星星總數回傳 10 階稱號徽章（由高到低）
         function getVaultLevelBadge(totalStars) {
-            if (totalStars >= 200) return '漢字大宗師 👑';
-            if (totalStars >= 120) return '文字魔導士 🧙';
-            if (totalStars >= 60) return '筆順騎士 🛡️';
-            if (totalStars >= 25) return '漢字見習生 ⚔️';
+            if (totalStars >= 400) return '漢字大帝 👑';
+            if (totalStars >= 300) return '漢字統帥 🎖️';
+            if (totalStars >= 210) return '漢字將軍 ⚔️';
+            if (totalStars >= 150) return '漢字英雄 🦸';
+            if (totalStars >= 100) return '漢字宗師 🐉';
+            if (totalStars >= 65) return '漢字大師 🏆';
+            if (totalStars >= 40) return '漢字達人 🔥';
+            if (totalStars >= 20) return '漢字好手 🌟';
+            if (totalStars >= 8) return '漢字學徒 📘';
             return '漢字小菜鳥 🐣';
         }
 
         function getAttributeByRadical(radical) {
             const norm = normalizeRadical(radical);
-            for (const key of ['fire', 'water', 'wood', 'metal', 'earth']) {
+            for (const key of ['fire', 'water', 'wood', 'metal', 'earth', 'wind', 'god', 'ice', 'king', 'beast', 'spirit']) {
                 if (MONSTER_ATTRIBUTE_RULES[key].radicals.includes(norm)) {
                     return MONSTER_ATTRIBUTE_RULES[key];
                 }
@@ -2253,7 +2301,7 @@
             const strokes = moeInfo ? moeInfo.strokes : (charStrokeCountCache[char] || 0);
             const radical = moeInfo ? moeInfo.radical : (charRadicalCache[char] || '無');
             const attr = getAttributeByRadical(radical);
-            const atkVal = strokes > 0 ? Math.round(strokes * 10 * attr.multiplier) : 0;
+            const atkVal = strokes > 0 ? Math.round(strokes * 105 * attr.multiplier) : 0;
             return {
                 radical,
                 strokes,
@@ -2308,12 +2356,12 @@
 
             if (!char || !/^[\u4e00-\u9fa5]$/.test(char)) {
                 container.innerHTML = `
-                    <div class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                        <span>?部 ?畫</span>
-                        <span class="text-slate-300">|</span>
-                        <span>無系</span>
-                        <span class="text-slate-300">|</span>
-                        <span class="text-rose-600">⚔️ --</span>
+                    <div style="width: calc(13em + 2.5rem);" class="bg-slate-100/90 border border-slate-300 text-slate-700 px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap">
+                        <span>?部</span>
+                        <span class="text-slate-300">｜</span>
+                        <span>?系</span>
+                        <span class="text-slate-300">｜</span>
+                        <span class="text-rose-600">⚔️?</span>
                     </div>
                 `;
                 return;
@@ -2324,14 +2372,14 @@
             }
 
             const stats = getMonsterStats(char);
-            const strokeText = stats.strokes > 0 ? `${stats.strokes}畫` : '?畫';
+            const atkDisplay = stats.atkText === '--' ? '?' : stats.atkText;
             container.innerHTML = `
-                <div class="${stats.badgeClass} border px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center gap-2 shadow-2xs">
-                    <span>${stats.radical}部 ${strokeText}</span>
-                    <span class="opacity-40">|</span>
-                    <span>${stats.attrIcon} ${stats.attrName}系</span>
-                    <span class="opacity-40">|</span>
-                    <span class="text-rose-600">⚔️ ${stats.atkText}</span>
+                <div style="width: calc(13em + 2.5rem);" class="${stats.badgeClass} border px-3 py-1 rounded-full text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap">
+                    <span>${stats.radical}部</span>
+                    <span class="opacity-40">｜</span>
+                    <span>${stats.attrIcon}${stats.attrName}系</span>
+                    <span class="opacity-40">｜</span>
+                    <span class="text-rose-600">⚔️${atkDisplay}</span>
                 </div>
             `;
         }
