@@ -86,12 +86,236 @@
             }
         };
 
-        onAuthStateChanged(auth, (user) => {
-            if (user) {
-                window.currentUser = user;
-                if (window.onUserLogin) window.onUserLogin(user);
+        // =========================================================================
+        // 超級管理員免付費白名單、Firestore 白名單驗證與 PAYUNi 個人會員開通流程
+        // =========================================================================
+        // 請於此陣列填入您的超級管理員 Google Email（全小寫），例如：['yourname@gmail.com']
+        const SUPER_ADMIN_EMAILS = [];
+        // 一次性買斷方案金額（新台幣，200 元以內）
+        const UNIPAY_BUYOUT_PRICE = 199;
+        // Cloudflare Worker 後端網址（完成部署後填入，例如：https://hanzi-payuni.your-subdomain.workers.dev）
+        const UNIPAY_WORKER_BASE_URL = '';
+
+        let pendingWhitelistBypassUid = null;
+        let pendingOrderSubmitting = false;
+
+        function normalizeEmail(email) {
+            return String(email || '').trim().toLowerCase();
+        }
+
+        function isSuperAdminEmail(email) {
+            const norm = normalizeEmail(email);
+            if (!norm) return false;
+            return SUPER_ADMIN_EMAILS.map(normalizeEmail).includes(norm);
+        }
+
+        window.isSuperAdminUser = function() {
+            const email = window.currentUser && window.currentUser.email;
+            return isSuperAdminEmail(email);
+        };
+
+        // 檢查指定的 Google Email 是否已存在於 Firebase 白名單
+        async function checkEmailInWhitelist(email) {
+            const norm = normalizeEmail(email);
+            if (!norm) return false;
+            if (isSuperAdminEmail(norm)) return true;
+            if (!window.db || !window.doc || !window.getDoc) return false;
+
+            try {
+                // 1. 以正規化 Email 為文件 ID 查詢白名單
+                const emailDocRef = window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'whitelist', norm);
+                const snap = await window.getDoc(emailDocRef);
+                if (snap.exists()) {
+                    const data = snap.data() || {};
+                    if (data.status === 'active' || data.approved === true || data.allowed === true || data.whitelisted === true) {
+                        return true;
+                    }
+                }
+
+                // 2. 兼容集合內以 email 欄位記錄的白名單文件
+                if (window.collection && window.getDocs) {
+                    const colRef = window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'whitelist');
+                    const qSnap = await window.getDocs(colRef);
+                    let found = false;
+                    qSnap.forEach(d => {
+                        const item = d.data() || {};
+                        if (normalizeEmail(item.email) === norm && (item.status === 'active' || item.approved === true || item.allowed === true || item.whitelisted === true)) {
+                            found = true;
+                        }
+                    });
+                    if (found) return true;
+                }
+            } catch (err) {
+                console.warn('查詢白名單失敗:', err);
             }
+            return false;
+        }
+
+        window.openUnipayModal = function(prefillEmail = '') {
+            const modal = document.getElementById('unipay-modal');
+            const input = document.getElementById('unipay-email-input');
+            const errBox = document.getElementById('unipay-error-msg');
+            if (errBox) {
+                errBox.innerText = '';
+                errBox.classList.add('hidden');
+            }
+            if (input) {
+                input.value = normalizeEmail(prefillEmail);
+            }
+            if (modal) {
+                modal.classList.remove('hidden');
+            }
+        };
+
+        window.closeUnipayModal = function() {
+            const modal = document.getElementById('unipay-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+            }
+            pendingOrderSubmitting = false;
+            const btn = document.getElementById('btn-unipay-pay');
+            if (btn) btn.disabled = false;
+        };
+
+        function showUnipayModalError(msg) {
+            const errBox = document.getElementById('unipay-error-msg');
+            if (!errBox) return;
+            errBox.innerText = msg;
+            errBox.classList.remove('hidden');
+        }
+
+        // 送出至後端建立 PAYUNi 訂單並跳轉支付頁面
+        window.submitUnipayPayment = async function() {
+            if (pendingOrderSubmitting) return;
+            const input = document.getElementById('unipay-email-input');
+            const targetEmail = normalizeEmail(input ? input.value : '');
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+            if (!targetEmail || !emailRegex.test(targetEmail)) {
+                showUnipayModalError('請輸入有效的 Google 帳號 Email（例如：example@gmail.com）');
+                return;
+            }
+
+            if (isSuperAdminEmail(targetEmail)) {
+                showUnipayModalError('此帳號為超級管理員免付費帳號，關閉視窗後直接點選「登入」即可進入！');
+                return;
+            }
+
+            const alreadyAllowed = await checkEmailInWhitelist(targetEmail);
+            if (alreadyAllowed) {
+                window.closeUnipayModal();
+                if (window.showAuthNotice) {
+                    window.showAuthNotice(`✅ 「${targetEmail}」已在白名單內，請直接點選右上角「登入」！`);
+                }
+                return;
+            }
+
+            if (!UNIPAY_WORKER_BASE_URL) {
+                showUnipayModalError('尚未設定 PAYUNi 後端服務網址（UNIPAY_WORKER_BASE_URL），完成 Cloudflare Worker 部署與 PAYUNi 個人會員申請後填入即可啟用付款。');
+                return;
+            }
+
+            pendingOrderSubmitting = true;
+            const btn = document.getElementById('btn-unipay-pay');
+            if (btn) btn.disabled = true;
+
+            try {
+                const cleanBase = UNIPAY_WORKER_BASE_URL.replace(/\/+$/, '');
+                const returnUrl = new URL(window.location.href);
+                returnUrl.searchParams.set('pay_status', 'success');
+                returnUrl.searchParams.set('email', targetEmail);
+
+                const resp = await fetch(`${cleanBase}/create-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email: targetEmail,
+                        amount: UNIPAY_BUYOUT_PRICE,
+                        itemDesc: '漢字筆順怪獸學習遊戲 - 正式會員永久開通',
+                        returnUrl: returnUrl.toString()
+                    })
+                });
+
+                const result = await resp.json();
+                if (!resp.ok || !result || !result.paymentUrl || !result.fields) {
+                    throw new Error((result && result.message) || '建立 PAYUNi 訂單失敗');
+                }
+
+                // 建立隱藏表單 POST 跳轉至 PAYUNi 支付畫面
+                const form = document.createElement('form');
+                form.method = 'POST';
+                form.action = result.paymentUrl;
+                form.style.display = 'none';
+
+                Object.entries(result.fields).forEach(([k, v]) => {
+                    const hiddenInput = document.createElement('input');
+                    hiddenInput.type = 'hidden';
+                    hiddenInput.name = k;
+                    hiddenInput.value = String(v);
+                    form.appendChild(hiddenInput);
+                });
+
+                document.body.appendChild(form);
+                form.submit();
+            } catch (err) {
+                console.warn('PAYUNi 跳轉失敗:', err);
+                showUnipayModalError(`⚠️ 無法前往付款頁面：${err.message || '網路錯誤'}`);
+                pendingOrderSubmitting = false;
+                if (btn) btn.disabled = false;
+            }
+        };
+
+        // 檢查從 PAYUNi 付款完成導回的網址參數
+        window.checkPaymentReturnBanner = function() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const status = params.get('pay_status');
+                const paidEmail = normalizeEmail(params.get('email') || '');
+                if (status === 'success') {
+                    const msg = paidEmail
+                        ? `🎉 感謝付款！帳號「${paidEmail}」已開通白名單，請再次點選右上角「登入」即可開始使用！`
+                        : '🎉 付款完成！系統正在開通白名單，請再次點選右上角「登入」即可開始使用！';
+                    if (window.showAuthNotice) window.showAuthNotice(msg);
+                    params.delete('pay_status');
+                    params.delete('email');
+                    const cleanQuery = params.toString();
+                    const cleanUrl = window.location.pathname + (cleanQuery ? `?${cleanQuery}` : '') + window.location.hash;
+                    window.history.replaceState({}, '', cleanUrl);
+                }
+            } catch (e) {}
+        };
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) return;
+
+            // 非匿名 Google 登入者：先驗證是否為超級管理員或已加入白名單
+            if (!user.isAnonymous) {
+                if (pendingWhitelistBypassUid === user.uid) {
+                    return;
+                }
+                const allowed = await checkEmailInWhitelist(user.email);
+                if (!allowed) {
+                    const attemptedEmail = user.email || '';
+                    pendingWhitelistBypassUid = null;
+                    try {
+                        await signOut(auth);
+                        if (window.resetLocalUserVault) window.resetLocalUserVault();
+                        await signInAnonymously(auth);
+                    } catch (e) {}
+                    window.openUnipayModal(attemptedEmail);
+                    return;
+                }
+                pendingWhitelistBypassUid = user.uid;
+            } else {
+                pendingWhitelistBypassUid = null;
+            }
+
+            window.currentUser = user;
+            if (window.onUserLogin) window.onUserLogin(user);
         });
+
+        window.checkPaymentReturnBanner();
+        window.initAuth();
     </script>
 
     <script>
@@ -631,6 +855,47 @@
                 <button onclick="closeGameGuide()" class="btn-3d w-full bg-child-blue text-white font-black py-2.5 rounded-2xl border border-blue-700 text-sm sm:text-base">
                     開始遊戲！
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PAYUNi 個人會員開通與 Google 帳號註冊彈跳視窗 -->
+    <div id="unipay-modal" onclick="if(event.target === this) closeUnipayModal()" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border-4 border-amber-300 p-5 sm:p-6 text-left relative">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+                <h2 class="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
+                    <span>💳</span> 開通正式會員白名單
+                </h2>
+                <button onclick="closeUnipayModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-black flex items-center justify-center shrink-0">
+                    ✕
+                </button>
+            </div>
+
+            <div class="flex flex-col gap-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+                    <div class="font-black text-amber-900 mb-1">✨ 一次性買斷（NT$ 199）永久開通</div>
+                    <p class="text-slate-700">此 Google 帳號尚未加入白名單。完成 PAYUNi 付款後，系統將自動加入白名單，即可雲端保存怪獸收藏與登上全站英雄榜。</p>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <label for="unipay-email-input" class="font-black text-slate-800">
+                        要註冊／開通白名單的 Google 帳號 Email：
+                    </label>
+                    <input id="unipay-email-input" type="email" placeholder="請輸入要註冊的 Google 帳號（例如：child@gmail.com）"
+                        class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-child-blue focus:outline-none text-sm font-bold text-slate-900 bg-slate-50">
+                    <span class="text-[11px] text-slate-500">※ 預設帶入您剛選取的 Google 帳號，也可修改為您想註冊的 Google 帳號。</span>
+                </div>
+
+                <div id="unipay-error-msg" class="hidden bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold px-3 py-2 rounded-xl"></div>
+
+                <div class="flex gap-2 mt-1">
+                    <button type="button" onclick="closeUnipayModal()" class="btn-3d flex-1 bg-slate-100 text-slate-700 font-black py-2.5 rounded-xl border border-slate-300 text-sm">
+                        稍後再說
+                    </button>
+                    <button id="btn-unipay-pay" type="button" onclick="submitUnipayPayment()" class="btn-3d flex-[2] bg-child-orange text-black font-black py-2.5 px-4 rounded-xl border border-amber-700 text-sm flex items-center justify-center gap-1.5">
+                        <span>🚀</span> 前往 PAYUNi 付款（NT$ 199）
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -2398,6 +2663,7 @@
             const inputEl = document.getElementById('char-input');
             if (inputEl) inputEl.value = currentChar;
             loadCharacter(currentChar);
+            if (window.checkPaymentReturnBanner) window.checkPaymentReturnBanner();
             if (window.initAuth) window.initAuth();
         });
     </script>
