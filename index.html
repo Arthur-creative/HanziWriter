@@ -70,7 +70,7 @@
             } catch (error) {
                 console.warn("Google 登入錯誤:", error);
                 if (window.showAuthNotice) {
-                    window.showAuthNotice("⚠️ Google 登入未完成，請聯絡管理員取得登入授權。");
+                    window.showAuthNotice("⚠️ Google 登入未完成，請先開通帳號重新登入。");
                 }
             }
         };
@@ -87,10 +87,8 @@
         };
 
         // =========================================================================
-        // 超級管理員免付費白名單、Firestore 白名單驗證與 PAYUNi 個人會員開通流程
+        // 雲端白名單驗證（支援 super_admin 角色標記）與 PAYUNi 個人會員開通流程
         // =========================================================================
-        // 請於此陣列填入您的超級管理員 Google Email（全小寫），例如：['yourname@gmail.com']
-        const SUPER_ADMIN_EMAILS = [];
         // 一次性買斷方案金額（新台幣，200 元以內）
         const UNIPAY_BUYOUT_PRICE = 199;
         // Cloudflare Worker 後端網址（完成部署後填入，例如：https://hanzi-payuni.your-subdomain.workers.dev）
@@ -98,28 +96,38 @@
 
         let pendingWhitelistBypassUid = null;
         let pendingOrderSubmitting = false;
+        let currentUserIsSuperAdmin = false;
 
         function normalizeEmail(email) {
             return String(email || '').trim().toLowerCase();
         }
 
-        function isSuperAdminEmail(email) {
-            const norm = normalizeEmail(email);
-            if (!norm) return false;
-            return SUPER_ADMIN_EMAILS.map(normalizeEmail).includes(norm);
+        function isWhitelistRecordAllowed(data) {
+            if (!data) return false;
+            return (
+                data.status === 'active' ||
+                data.approved === true ||
+                data.allowed === true ||
+                data.whitelisted === true ||
+                data.role === 'super_admin' ||
+                data.plan === 'super_admin'
+            );
+        }
+
+        function isWhitelistRecordSuperAdmin(data) {
+            if (!data) return false;
+            return data.role === 'super_admin' || data.plan === 'super_admin';
         }
 
         window.isSuperAdminUser = function() {
-            const email = window.currentUser && window.currentUser.email;
-            return isSuperAdminEmail(email);
+            return currentUserIsSuperAdmin === true;
         };
 
-        // 檢查指定的 Google Email 是否已存在於 Firebase 白名單
+        // 檢查指定的 Google Email 是否已存在於 Firebase 白名單，並解析是否為 super_admin
         async function checkEmailInWhitelist(email) {
             const norm = normalizeEmail(email);
-            if (!norm) return false;
-            if (isSuperAdminEmail(norm)) return true;
-            if (!window.db || !window.doc || !window.getDoc) return false;
+            if (!norm) return { allowed: false, isSuperAdmin: false };
+            if (!window.db || !window.doc || !window.getDoc) return { allowed: false, isSuperAdmin: false };
 
             try {
                 // 1. 以正規化 Email 為文件 ID 查詢白名單
@@ -127,8 +135,8 @@
                 const snap = await window.getDoc(emailDocRef);
                 if (snap.exists()) {
                     const data = snap.data() || {};
-                    if (data.status === 'active' || data.approved === true || data.allowed === true || data.whitelisted === true) {
-                        return true;
+                    if (isWhitelistRecordAllowed(data)) {
+                        return { allowed: true, isSuperAdmin: isWhitelistRecordSuperAdmin(data) };
                     }
                 }
 
@@ -136,19 +144,25 @@
                 if (window.collection && window.getDocs) {
                     const colRef = window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'whitelist');
                     const qSnap = await window.getDocs(colRef);
-                    let found = false;
+                    let foundAllowed = false;
+                    let foundSuperAdmin = false;
                     qSnap.forEach(d => {
                         const item = d.data() || {};
-                        if (normalizeEmail(item.email) === norm && (item.status === 'active' || item.approved === true || item.allowed === true || item.whitelisted === true)) {
-                            found = true;
+                        if (normalizeEmail(item.email) === norm && isWhitelistRecordAllowed(item)) {
+                            foundAllowed = true;
+                            if (isWhitelistRecordSuperAdmin(item)) {
+                                foundSuperAdmin = true;
+                            }
                         }
                     });
-                    if (found) return true;
+                    if (foundAllowed) {
+                        return { allowed: true, isSuperAdmin: foundSuperAdmin };
+                    }
                 }
             } catch (err) {
                 console.warn('查詢白名單失敗:', err);
             }
-            return false;
+            return { allowed: false, isSuperAdmin: false };
         }
 
         window.openUnipayModal = function(prefillEmail = '') {
@@ -196,16 +210,14 @@
                 return;
             }
 
-            if (isSuperAdminEmail(targetEmail)) {
-                showUnipayModalError('此帳號為超級管理員免付費帳號，關閉視窗後直接點選「登入」即可進入！');
-                return;
-            }
-
-            const alreadyAllowed = await checkEmailInWhitelist(targetEmail);
-            if (alreadyAllowed) {
+            const whitelistStatus = await checkEmailInWhitelist(targetEmail);
+            if (whitelistStatus.allowed) {
                 window.closeUnipayModal();
                 if (window.showAuthNotice) {
-                    window.showAuthNotice(`✅ 「${targetEmail}」已在白名單內，請直接點選右上角「登入」！`);
+                    const roleNotice = whitelistStatus.isSuperAdmin
+                        ? `✅ 「${targetEmail}」為超級管理員帳號，免付費即可直接點選右上角「登入」！`
+                        : `✅ 「${targetEmail}」已開通正式會員，請直接點選右上角「登入」！`;
+                    window.showAuthNotice(roleNotice);
                 }
                 return;
             }
@@ -231,7 +243,7 @@
                     body: JSON.stringify({
                         email: targetEmail,
                         amount: UNIPAY_BUYOUT_PRICE,
-                        itemDesc: '漢字筆順怪獸學習遊戲 - 正式會員永久開通',
+                        itemDesc: '漢字怪獸筆順習遊戲 - 遊戲會員正式開通',
                         returnUrl: returnUrl.toString()
                     })
                 });
@@ -273,8 +285,8 @@
                 const paidEmail = normalizeEmail(params.get('email') || '');
                 if (status === 'success') {
                     const msg = paidEmail
-                        ? `🎉 感謝付款！帳號「${paidEmail}」已開通白名單，請再次點選右上角「登入」即可開始使用！`
-                        : '🎉 付款完成！系統正在開通白名單，請再次點選右上角「登入」即可開始使用！';
+                        ? `🎉 感謝付款！帳號「${paidEmail}」已開通，請再次點選右上角「登入」即可開始遊戲！`
+                        : '🎉 付款完成！系統正在開通您的帳號，請再次點選右上角「登入」即可開始遊戲！';
                     if (window.showAuthNotice) window.showAuthNotice(msg);
                     params.delete('pay_status');
                     params.delete('email');
@@ -288,15 +300,16 @@
         onAuthStateChanged(auth, async (user) => {
             if (!user) return;
 
-            // 非匿名 Google 登入者：先驗證是否為超級管理員或已加入白名單
+            // 非匿名 Google 登入者：先驗證是否已加入雲端白名單（包含 super_admin 角色）
             if (!user.isAnonymous) {
                 if (pendingWhitelistBypassUid === user.uid) {
                     return;
                 }
-                const allowed = await checkEmailInWhitelist(user.email);
-                if (!allowed) {
+                const whitelistStatus = await checkEmailInWhitelist(user.email);
+                if (!whitelistStatus.allowed) {
                     const attemptedEmail = user.email || '';
                     pendingWhitelistBypassUid = null;
+                    currentUserIsSuperAdmin = false;
                     try {
                         await signOut(auth);
                         if (window.resetLocalUserVault) window.resetLocalUserVault();
@@ -306,8 +319,10 @@
                     return;
                 }
                 pendingWhitelistBypassUid = user.uid;
+                currentUserIsSuperAdmin = whitelistStatus.isSuperAdmin;
             } else {
                 pendingWhitelistBypassUid = null;
+                currentUserIsSuperAdmin = false;
             }
 
             window.currentUser = user;
@@ -864,7 +879,7 @@
         <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border-4 border-amber-300 p-5 sm:p-6 text-left relative">
             <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
                 <h2 class="text-lg sm:text-xl font-black text-slate-900 flex items-center gap-2">
-                    <span>💳</span> 開通正式會員白名單
+                    <span>💳</span> 開通google帳號登入遊戲
                 </h2>
                 <button onclick="closeUnipayModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-black flex items-center justify-center shrink-0">
                     ✕
@@ -873,8 +888,8 @@
 
             <div class="flex flex-col gap-3 text-xs sm:text-sm text-slate-700 leading-relaxed">
                 <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
-                    <div class="font-black text-amber-900 mb-1">✨ 一次性買斷（NT$ 199）永久開通</div>
-                    <p class="text-slate-700">此 Google 帳號尚未加入白名單。完成 PAYUNi 付款後，系統將自動加入白名單，即可雲端保存怪獸收藏與登上全站英雄榜。</p>
+                    <div class="font-black text-amber-900 mb-1">✨一次性購買方案</div>
+                    <p class="text-slate-700">開通google帳號登入遊戲可雲端保存，怪獸收藏與全站英雄榜成績。使用第三方支付完成PAYUNi付款。</p>
                 </div>
 
                 <div class="flex flex-col gap-1">
