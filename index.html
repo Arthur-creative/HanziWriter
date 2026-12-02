@@ -525,9 +525,71 @@
             0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
             100% { opacity: 0; transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.4); }
         }
+
+        /* LouieLucas Studio 過場載入畫面：輕快彈跳浮現 + 溫和律動 */
+        @keyframes studioBouncePop {
+            0% {
+                opacity: 0;
+                transform: translateY(24px) scale(0.84);
+            }
+            62% {
+                opacity: 1;
+                transform: translateY(-6px) scale(1.04);
+            }
+            82% {
+                transform: translateY(2px) scale(0.99);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @keyframes studioGentleFloat {
+            0%, 100% {
+                transform: translateY(0) scale(1);
+            }
+            50% {
+                transform: translateY(-4px) scale(1.015);
+            }
+        }
+
+        @keyframes studioSubFadeUp {
+            0% {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .studio-splash-title {
+            animation:
+                studioBouncePop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) forwards,
+                studioGentleFloat 1.8s ease-in-out 0.65s infinite;
+        }
+
+        .studio-splash-subtitle {
+            opacity: 0;
+            animation: studioSubFadeUp 0.5s ease-out 0.35s forwards;
+        }
     </style>
 </head>
 <body class="min-h-screen text-slate-800 flex flex-col justify-start p-2 sm:p-4 font-sans max-w-2xl mx-auto">
+
+    <!-- LouieLucas Studio 開機過場載入畫面 -->
+    <div id="studio-splash-screen" class="fixed inset-0 z-[100] bg-gradient-to-b from-amber-50 via-white to-sky-50 flex flex-col items-center justify-center px-6 text-center transition-opacity duration-350">
+        <div class="flex flex-col items-center justify-center my-auto">
+            <div class="studio-splash-title font-fun text-3xl sm:text-5xl font-black tracking-wide text-slate-900 drop-shadow-[0_3px_0_rgba(255,222,89,0.95)] select-none">
+                LouieLucas Studio
+            </div>
+        </div>
+        <p class="studio-splash-subtitle pb-6 sm:pb-8 text-[11px] sm:text-xs font-bold tracking-wider text-slate-400 select-none">
+            Designed by LouieLucas Studio. All rights reserved by LouieLucas Studio.
+        </p>
+    </div>
 
     <!-- 頂部用戶帳號與分頁導覽 -->
     <header class="w-full text-center mb-2 shrink-0">
@@ -2669,6 +2731,17 @@
         });
 
         window.addEventListener('DOMContentLoaded', () => {
+            // 啟動 LouieLucas Studio 過場載入畫面淡出計時（最短展示 1.25 秒後平滑退場）
+            const splashEl = document.getElementById('studio-splash-screen');
+            if (splashEl) {
+                setTimeout(() => {
+                    splashEl.classList.add('opacity-0', 'pointer-events-none');
+                    setTimeout(() => {
+                        splashEl.remove();
+                    }, 380);
+                }, 1250);
+            }
+
             canvas = document.getElementById('user-canvas');
             if (canvas) {
                 ctx = canvas.getContext('2d');
