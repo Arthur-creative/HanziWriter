@@ -971,11 +971,19 @@
             </div>
 
             <div class="flex flex-col gap-2.5 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                <!-- 系統公告區塊（由 Firebase Firestore public/data/config/announcement 即時控制顯示與內容） -->
+                <div id="guide-announcement-box" class="hidden bg-gradient-to-r from-amber-50 to-orange-50 p-3 rounded-2xl border-2 border-amber-300 shadow-2xs">
+                    <div class="font-black text-amber-900 mb-1 flex items-center gap-1.5">
+                        <span>📢</span> 系統公告
+                    </div>
+                    <p id="guide-announcement-text" class="text-slate-800 font-bold whitespace-pre-line"></p>
+                </div>
+
                 <div class="bg-gradient-to-r from-purple-50 to-purple-50 p-3 rounded-2xl border border-purple-200/80 shadow-2xs">
                     <div class="font-black text-purple-800 mb-1 flex items-center gap-1.5">
                         <span>🌟</span> 設計理念
                     </div>
-                    <p class="text-slate-700">為了幫助學童掌握正確漢字筆順，我們把枯燥的學習轉化為有趣的捕捉「漢字怪獸」遊戲，期待孩子在享受遊戲樂趣的同時，紮實地提升寫字力！</p>
+                    <p class="text-slate-700">為了幫助學童掌握正確漢字筆順，我們把枯燥的學習轉換成有趣的捕捉「漢字怪獸」遊戲，期待孩子在享受遊戲樂趣的同時，紮實地提升寫字力！</p>
                     <p class="text-purple-700 font-bold mt-1.5">※登入Google帳號可保存競賽成績與怪獸收藏</p>
                 </div>
 
@@ -986,12 +994,12 @@
 
                 <div class="bg-blue-50/80 p-2.5 rounded-2xl border border-blue-200">
                     <div class="font-black text-child-blue mb-0.5">🎯 挑戰模式</div>
-                    <p>每個漢字有獨特的屬性，挑戰寫出正確筆順即可成功捕獲「漢字怪獸」，並自動加入你的收藏寶庫！</p>
+                    <p>每隻「漢字怪獸」有獨特的屬性，挑戰寫出正確筆順即可成功捕獲，並自動加入你的收藏寶庫！</p>
                 </div>
 
                 <div class="bg-blue-50/80 p-2.5 rounded-2xl border border-blue-200">
                     <div class="font-black text-child-blue mb-0.5">⚔️ 競賽模式</div>
-                    <p>選擇「初級、中級、高級」挑戰隨機題庫，每回合有3次失誤機會，挑戰最高積分並登上英雄榜！</p>
+                    <p>選擇「初級、中級、高級」挑戰隨機怪獸，每回合有3次失誤機會，挑戰最高積分並登上英雄榜！</p>
                 </div>
 
                 <div class="bg-blue-50/80 p-2.5 rounded-2xl border border-blue-200">
@@ -1092,6 +1100,7 @@
         let mmaRadicalMapPromise = null;
         const mmaRadicalCache = {};
         let vaultLeaderboardUnsub = null;
+        let announcementUnsub = null;
 
         // =========================================================================
         // 1. 內建五行部首屬系與攻擊力加成規則表 (可直接在此微調部首字串或倍率)
@@ -2581,8 +2590,36 @@
             }
             await syncCloudVault();
             if (window.loadCloudWordBanks) await window.loadCloudWordBanks();
+            if (window.listenSystemAnnouncement) window.listenSystemAnnouncement();
             if (window.listenLeaderboard) window.listenLeaderboard();
             if (window.listenVaultLeaderboard) window.listenVaultLeaderboard();
+        };
+
+        // 即時監聽 Firebase 系統公告（路徑：artifacts/{appId}/public/data/config/announcement）
+        window.listenSystemAnnouncement = function() {
+            if (!window.db || !window.doc || !window.onSnapshot || announcementUnsub) return;
+            try {
+                const annRef = window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'config', 'announcement');
+                announcementUnsub = window.onSnapshot(annRef, (snap) => {
+                    const boxEl = document.getElementById('guide-announcement-box');
+                    const textEl = document.getElementById('guide-announcement-text');
+                    if (!boxEl || !textEl) return;
+
+                    if (snap.exists()) {
+                        const data = snap.data() || {};
+                        const isActive = data.active === true;
+                        const message = String(data.message || '').trim();
+                        if (isActive && message) {
+                            textEl.innerText = message;
+                            boxEl.classList.remove('hidden');
+                            return;
+                        }
+                    }
+                    boxEl.classList.add('hidden');
+                }, (err) => {
+                    console.warn('讀取系統公告失敗:', err);
+                });
+            } catch (e) {}
         };
 
         window.loadCloudWordBanks = async function() {
@@ -2808,6 +2845,7 @@
             const fillRect = document.getElementById('logo-fill-rect');
             const logoStage = document.getElementById('logo-stage');
             const progressLabel = document.getElementById('loading-progress-label');
+            const isPaymentReturn = new URLSearchParams(window.location.search).get('pay_status') === 'success';
 
             if (splashEl && fillRect) {
                 const SPLASH_DURATION_MS = 3000;
@@ -2834,6 +2872,10 @@
 
                         setTimeout(() => {
                             splashEl.classList.add('opacity-0', 'pointer-events-none');
+                            // 載入畫面退場時預設開啟遊戲說明視窗（付款完成導回時則優先顯示開通提示）
+                            if (!isPaymentReturn) {
+                                openGameGuide();
+                            }
                             setTimeout(() => {
                                 splashEl.remove();
                             }, 500);
@@ -2842,6 +2884,8 @@
                 }
 
                 requestAnimationFrame(stepSplash);
+            } else if (!isPaymentReturn) {
+                openGameGuide();
             }
 
             canvas = document.getElementById('user-canvas');
