@@ -10,8 +10,8 @@
     <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js"></script>
     <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Google Fonts: Playful font & LXGW WenKai TC (霞鶩文楷繁體) -->
-    <link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@700&family=Mochiyom+Pop+One&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- Google Fonts: Playful font & LXGW WenKai TC (霞鶩文楷繁體) & Fredoka -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=LXGW+WenKai+TC:wght@700&family=Mochiyom+Pop+One&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
     <!-- Tone.js for Web Audio SFX -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
 
@@ -526,69 +526,141 @@
             100% { opacity: 0; transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.4); }
         }
 
-        /* LouieLucas Studio 過場載入畫面：輕快彈跳浮現 + 溫和律動 */
-        @keyframes studioBouncePop {
-            0% {
-                opacity: 0;
-                transform: translateY(24px) scale(0.84);
-            }
-            62% {
-                opacity: 1;
-                transform: translateY(-6px) scale(1.04);
-            }
-            82% {
-                transform: translateY(2px) scale(0.99);
-            }
-            100% {
-                opacity: 1;
-                transform: translateY(0) scale(1);
-            }
-        }
-
-        @keyframes studioGentleFloat {
+        /* LouieLucas STUDIO 過場載入畫面：文字呼吸燈與樹芽填滿綻放動畫 */
+        @keyframes breathingText {
             0%, 100% {
-                transform: translateY(0) scale(1);
+                opacity: 0.42;
+                transform: scale(0.99);
             }
             50% {
-                transform: translateY(-4px) scale(1.015);
-            }
-        }
-
-        @keyframes studioSubFadeUp {
-            0% {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-            100% {
                 opacity: 1;
-                transform: translateY(0);
+                transform: scale(1);
             }
         }
 
-        .studio-splash-title {
-            animation:
-                studioBouncePop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) forwards,
-                studioGentleFloat 1.8s ease-in-out 0.65s infinite;
+        .studio-breathing-text {
+            animation: breathingText 1.2s ease-in-out infinite;
         }
 
-        .studio-splash-subtitle {
-            opacity: 0;
-            animation: studioSubFadeUp 0.5s ease-out 0.35s forwards;
+        @keyframes sproutBloom {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.045); }
+            100% { transform: scale(1); }
+        }
+
+        .logo-bloom-complete {
+            animation: sproutBloom 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
         }
     </style>
 </head>
 <body class="min-h-screen text-slate-800 flex flex-col justify-start p-2 sm:p-4 font-sans max-w-2xl mx-auto">
 
-    <!-- LouieLucas Studio 開機過場載入畫面 -->
-    <div id="studio-splash-screen" class="fixed inset-0 z-[100] bg-gradient-to-b from-amber-50 via-white to-sky-50 flex flex-col items-center justify-center px-6 text-center transition-opacity duration-350">
-        <div class="flex flex-col items-center justify-center my-auto">
-            <div class="studio-splash-title font-fun text-3xl sm:text-5xl font-black tracking-wide text-slate-900 drop-shadow-[0_3px_0_rgba(255,222,89,0.95)] select-none">
-                LouieLucas Studio
+    <!-- LouieLucas STUDIO 開機過場載入畫面（固定 3 秒由下往上填滿樹芽） -->
+    <div id="studio-splash-screen" style="font-family: 'Fredoka', 'Noto Sans TC', sans-serif;" class="fixed inset-0 z-[100] bg-white flex flex-col items-center justify-between px-6 py-8 transition-opacity duration-500">
+        <!-- 頂部保留空間維持視覺黃金比例置中 -->
+        <div class="h-6"></div>
+
+        <!-- 中央核心視覺：雙 L 鉛筆樹芽 SVG Logo + LouieLucas STUDIO -->
+        <div id="logo-stage" class="flex flex-col items-center justify-center">
+            <div class="w-48 sm:w-56 aspect-square flex items-center justify-center">
+                <svg viewBox="0 0 360 390" class="w-full h-full overflow-visible" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <!-- 1. 由下往上填滿的動態遮罩（3 秒推進至 y=0） -->
+                        <clipPath id="logo-fill-clip">
+                            <rect id="logo-fill-rect" x="0" y="390" width="360" height="390" />
+                        </clipPath>
+
+                        <!-- 2. 橘黃 ➔ 翠綠 ➔ 嫩綠 主漸層 -->
+                        <linearGradient id="grad-vertical-main" x1="0%" y1="100%" x2="0%" y2="0%">
+                            <stop offset="0%" stop-color="#EE6C4D" />
+                            <stop offset="28%" stop-color="#F6B93B" />
+                            <stop offset="68%" stop-color="#2ECC71" />
+                            <stop offset="100%" stop-color="#8CE051" />
+                        </linearGradient>
+
+                        <!-- 3. 內側深綠陰影折疊漸層 -->
+                        <linearGradient id="grad-inner-shadow" x1="0%" y1="100%" x2="0%" y2="0%">
+                            <stop offset="0%" stop-color="#1E8449" />
+                            <stop offset="100%" stop-color="#27AE60" />
+                        </linearGradient>
+
+                        <!-- 4. 右側上方橫槓漸層 -->
+                        <linearGradient id="grad-horiz-top" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#138D75" />
+                            <stop offset="45%" stop-color="#48C9B0" />
+                            <stop offset="100%" stop-color="#A3E635" />
+                        </linearGradient>
+
+                        <!-- 5. 右側下方橫槓漸層 -->
+                        <linearGradient id="grad-horiz-bottom" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#E55039" />
+                            <stop offset="48%" stop-color="#F39C12" />
+                            <stop offset="100%" stop-color="#F8C291" />
+                        </linearGradient>
+
+                        <!-- 6. 頂端樹芽葉片漸層 -->
+                        <linearGradient id="grad-leaf-left" x1="0%" y1="100%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#38B000" />
+                            <stop offset="100%" stop-color="#9EF01A" />
+                        </linearGradient>
+                        <linearGradient id="grad-leaf-right" x1="0%" y1="100%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#2DC653" />
+                            <stop offset="100%" stop-color="#80ED99" />
+                        </linearGradient>
+                    </defs>
+
+                    <!-- 【底層】未填色前的淺灰輪廓線稿 -->
+                    <g opacity="0.16" fill="#94A3B8">
+                        <path d="M 112 125 L 136 108 L 136 276 C 136 296 146 310 164 316 L 154 316 C 126 310 112 290 112 262 Z" />
+                        <path d="M 156 108 L 180 125 L 180 264 C 180 288 193 306 218 316 L 198 316 C 169 306 156 286 156 258 Z" />
+                        <path d="M 112 125 L 146 92 L 180 125 L 180 144 L 146 114 L 112 144 Z" />
+                        <path d="M 142 96 L 142 74 C 142 64 134 56 124 52 L 128 48 C 138 53 144 60 146 68 C 148 60 154 53 164 48 L 168 52 C 158 56 150 64 150 74 L 150 96 Z" />
+                        <path d="M 142 68 C 122 68 106 54 106 32 C 128 32 142 46 142 68 Z" />
+                        <path d="M 150 68 C 150 48 164 36 184 36 C 184 56 170 68 150 68 Z" />
+                        <rect x="180" y="256" width="102" height="22" rx="1" />
+                        <rect x="192" y="294" width="90" height="22" rx="1" />
+                    </g>
+
+                    <!-- 【上層】彩色本體（套用由下往上的動態 clipPath 填色） -->
+                    <g clip-path="url(#logo-fill-clip)">
+                        <rect x="180" y="256" width="102" height="22" fill="url(#grad-horiz-top)" />
+                        <path d="M 186 294 L 282 294 L 282 316 L 204 316 C 194 310 189 303 186 294 Z" fill="url(#grad-horiz-bottom)" />
+                        <path d="M 112 142 C 124 134 132 132 136 132 L 136 172 C 126 176 118 182 112 192 Z" fill="url(#grad-inner-shadow)" opacity="0.88" />
+                        <path d="M 180 142 C 168 134 160 132 156 132 L 156 172 C 166 176 174 182 180 192 Z" fill="url(#grad-inner-shadow)" opacity="0.88" />
+                        <path d="M 112 125 L 136 108 L 136 274 C 136 295 147 308 166 316 L 154 316 C 126 310 112 290 112 260 Z" fill="url(#grad-vertical-main)" />
+                        <path d="M 156 108 L 180 125 L 180 264 C 180 288 193 306 218 316 L 198 316 C 169 306 156 286 156 258 Z" fill="url(#grad-vertical-main)" />
+                        <path d="M 112 125 L 146 92 L 180 125 L 180 145 L 146 114 L 112 145 Z" fill="url(#grad-vertical-main)" />
+                        <path d="M 142 96 L 142 74 C 142 64 134 56 124 52 L 128 48 C 138 53 144 60 146 68 C 148 60 154 53 164 48 L 168 52 C 158 56 150 64 150 74 L 150 96 Z" fill="#2ECC71" />
+                        <path d="M 142 68 C 122 68 106 54 106 32 C 128 32 142 46 142 68 Z" fill="url(#grad-leaf-left)" />
+                        <path d="M 140 66 Q 125 52 111 37" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" fill="none" opacity="0.65" />
+                        <path d="M 150 68 C 150 48 164 36 184 36 C 184 56 170 68 150 68 Z" fill="url(#grad-leaf-right)" />
+                        <path d="M 152 66 Q 166 53 179 41" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" fill="none" opacity="0.65" />
+                    </g>
+                </svg>
+            </div>
+
+            <!-- 工作室品牌名稱（套用呼吸燈效果） -->
+            <div class="studio-breathing-text flex flex-col items-center -mt-7 sm:-mt-8 select-none">
+                <div class="text-4xl sm:text-5xl font-bold tracking-tight text-[#0F3D3E]">
+                    LouieLucas
+                </div>
+                <div class="text-base sm:text-lg font-bold tracking-[0.28em] text-[#0F3D3E] mt-0.5 pl-[0.28em]">
+                    STUDIO
+                </div>
+            </div>
+
+            <!-- Loading 百分比進度顯示 -->
+            <div id="loading-progress-label" class="mt-4 text-xs sm:text-sm font-bold tracking-widest text-[#0F3D3E]/80 select-none">
+                LOADING... 0%
             </div>
         </div>
-        <p class="studio-splash-subtitle pb-6 sm:pb-8 text-[11px] sm:text-xs font-bold tracking-wider text-slate-400 select-none">
-            Designed by LouieLucas Studio. All rights reserved by LouieLucas Studio.
-        </p>
+
+        <!-- 下方版權所有權英文宣告 -->
+        <div class="flex flex-col items-center text-center select-none">
+            <p class="text-[11px] sm:text-xs font-medium tracking-wider text-slate-500">
+                Designed by LouieLucas Studio. All rights reserved by LouieLucas Studio.
+            </p>
+        </div>
     </div>
 
     <!-- 頂部用戶帳號與分頁導覽 -->
@@ -2731,15 +2803,45 @@
         });
 
         window.addEventListener('DOMContentLoaded', () => {
-            // 啟動 LouieLucas Studio 過場載入畫面淡出計時（最短展示 1.25 秒後平滑退場）
+            // 啟動 LouieLucas STUDIO 過場載入畫面（固定 3 秒由下往上填滿頂端樹芽後平滑退場）
             const splashEl = document.getElementById('studio-splash-screen');
-            if (splashEl) {
-                setTimeout(() => {
-                    splashEl.classList.add('opacity-0', 'pointer-events-none');
-                    setTimeout(() => {
-                        splashEl.remove();
-                    }, 380);
-                }, 1250);
+            const fillRect = document.getElementById('logo-fill-rect');
+            const logoStage = document.getElementById('logo-stage');
+            const progressLabel = document.getElementById('loading-progress-label');
+
+            if (splashEl && fillRect) {
+                const SPLASH_DURATION_MS = 3000;
+                const startTime = performance.now();
+                const bottomY = 322;
+                const topY = 26;
+
+                function stepSplash(now) {
+                    const elapsed = now - startTime;
+                    const rawProgress = Math.min(1, elapsed / SPLASH_DURATION_MS);
+                    const currentY = bottomY - (bottomY - topY) * rawProgress;
+                    fillRect.setAttribute('y', currentY.toFixed(2));
+
+                    if (progressLabel) {
+                        const pct = Math.min(100, Math.round(rawProgress * 100));
+                        progressLabel.innerText = pct < 100 ? `LOADING... ${pct}%` : 'READY!';
+                    }
+
+                    if (rawProgress < 1) {
+                        requestAnimationFrame(stepSplash);
+                    } else {
+                        fillRect.setAttribute('y', '0');
+                        if (logoStage) logoStage.classList.add('logo-bloom-complete');
+
+                        setTimeout(() => {
+                            splashEl.classList.add('opacity-0', 'pointer-events-none');
+                            setTimeout(() => {
+                                splashEl.remove();
+                            }, 500);
+                        }, 350);
+                    }
+                }
+
+                requestAnimationFrame(stepSplash);
             }
 
             canvas = document.getElementById('user-canvas');
