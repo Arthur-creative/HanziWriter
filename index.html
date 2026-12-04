@@ -2036,10 +2036,11 @@
         }
 
         // 成就字庫儲存與同步
+        // 成就字庫儲存與同步（僅限正式 Google 登入會員寫入雲端，未登入訪客僅存於記憶體）
         async function saveToVault(char) {
             unlockedVault.add(char);
             await ensureCharStrokeCounts([char]);
-            if (window.currentUser && window.db) {
+            if (window.currentUser && !window.currentUser.isAnonymous && window.db) {
                 try {
                     const userRef = window.doc(window.db, 'artifacts', window.appId, 'users', window.currentUser.uid, 'vault', 'data');
                     await window.setDoc(userRef, {
@@ -2053,20 +2054,21 @@
         }
 
         async function syncVaultLeaderboardRecord() {
-            if (!window.currentUser || !window.db) return;
-            const isGoogleUser = !window.currentUser.isAnonymous;
+            if (!window.currentUser || window.currentUser.isAnonymous || !window.db) return;
             const arr = Array.from(unlockedVault);
             const count = arr.length;
-            if (!isGoogleUser && count === 0) return;
+            if (count === 0) return;
             await ensureCharStrokeCounts(arr);
             const { totalStars, starCounts } = computeVaultStarStats(arr);
+            const totalAtk = computeVaultTotalAtk(arr);
             try {
                 const rankRef = window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'vault_leaderboard', window.currentUser.uid);
                 await window.setDoc(rankRef, {
                     uid: window.currentUser.uid,
-                    name: window.currentUser.displayName || window.currentUser.email || '訪客學員',
+                    name: window.currentUser.displayName || window.currentUser.email || '正式學員',
                     count: count,
                     stars: totalStars,
+                    totalAtk: totalAtk,
                     starCounts: starCounts,
                     badge: getVaultLevelBadge(totalStars),
                     updatedAt: Date.now()
@@ -2086,9 +2088,12 @@
                     const top10 = list
                         .filter(item => (item.count || 0) > 0)
                         .sort((a, b) => {
-                            const starDiff = (b.stars || 0) - (a.stars || 0);
-                            if (starDiff !== 0) return starDiff;
-                            return (b.count || 0) - (a.count || 0);
+                            const tierA = getVaultLevelTier(a.stars || 0);
+                            const tierB = getVaultLevelTier(b.stars || 0);
+                            if (tierB !== tierA) return tierB - tierA;
+                            const atkDiff = (b.totalAtk || 0) - (a.totalAtk || 0);
+                            if (atkDiff !== 0) return atkDiff;
+                            return (b.stars || 0) - (a.stars || 0);
                         })
                         .slice(0, 10);
                     renderVaultLeaderboard(top10);
@@ -2104,16 +2109,10 @@
                 return;
             }
             container.innerHTML = data.map((item, idx) => {
-                const count = item.count || 0;
                 const totalStars = item.stars || 0;
-                const sc = item.starCounts || {};
+                const totalAtk = Number(item.totalAtk || 0).toLocaleString('en-US');
                 const badgeText = getVaultLevelBadge(totalStars);
                 const rankLabel = `#${idx + 1}`;
-                const starBreakdown = [5, 4, 3, 2, 1]
-                    .filter(s => (sc[s] || 0) > 0)
-                    .map(s => `${s}★ ${sc[s]}張`)
-                    .join(' ');
-                const breakdownDisplay = starBreakdown || `${count}張`;
 
                 return `
                     <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-1.5 bg-white rounded-xl border border-slate-200/80 shadow-2xs text-slate-800">
@@ -2122,16 +2121,16 @@
                         <span class="text-slate-300 font-bold">｜</span>
                         <span class="font-black text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-full shrink-0">${badgeText}</span>
                         <span class="text-slate-300 font-bold">｜</span>
-                        <span class="font-black text-rose-600 shrink-0">⭐ ${totalStars}</span>
+                        <span class="font-black text-slate-700 shrink-0">總攻擊力⚔️ ${totalAtk}</span>
                         <span class="text-slate-300 font-bold">｜</span>
-                        <span class="font-bold text-slate-600 text-[11px] sm:text-xs">${breakdownDisplay}</span>
+                        <span class="font-black text-rose-600 shrink-0">⭐ ${totalStars}</span>
                     </div>
                 `;
             }).join('');
         }
 
         async function syncCloudVault() {
-            if (window.currentUser && window.db) {
+            if (window.currentUser && !window.currentUser.isAnonymous && window.db) {
                 try {
                     const userRef = window.doc(window.db, 'artifacts', window.appId, 'users', window.currentUser.uid, 'vault', 'data');
                     const snap = await window.getDoc(userRef);
@@ -2148,7 +2147,7 @@
         }
 
         async function saveScoreToCloud(score, level) {
-            if (window.currentUser && window.db) {
+            if (window.currentUser && !window.currentUser.isAnonymous && window.db) {
                 try {
                     const docId = `${window.currentUser.uid}_${level}`;
                     const leaderRef = window.doc(window.db, 'artifacts', window.appId, 'public', 'data', 'leaderboard', docId);
@@ -2751,17 +2750,42 @@
             return { totalStars, starCounts };
         }
 
+        function computeVaultTotalAtk(chars) {
+            let totalAtk = 0;
+            for (const ch of chars) {
+                const stats = getMonsterStats(ch);
+                const atkNum = Number(stats.atkText);
+                if (!Number.isNaN(atkNum) && atkNum > 0) {
+                    totalAtk += atkNum;
+                }
+            }
+            return totalAtk;
+        }
+
+        function getVaultLevelTier(totalStars) {
+            if (totalStars >= 2000) return 10;
+            if (totalStars >= 1600) return 9;
+            if (totalStars >= 1300) return 8;
+            if (totalStars >= 1000) return 7;
+            if (totalStars >= 700) return 6;
+            if (totalStars >= 400) return 5;
+            if (totalStars >= 200) return 4;
+            if (totalStars >= 100) return 3;
+            if (totalStars >= 50) return 2;
+            return 1;
+        }
+
         // 依據累計獲得的星星總數回傳 10 階稱號徽章（由高到低）
         function getVaultLevelBadge(totalStars) {
-            if (totalStars >= 400) return '漢字大帝 👑';
-            if (totalStars >= 300) return '漢字統帥 🎖️';
-            if (totalStars >= 210) return '漢字將軍 ⚔️';
-            if (totalStars >= 150) return '漢字英雄 🦸';
-            if (totalStars >= 100) return '漢字宗師 🐉';
-            if (totalStars >= 65) return '漢字大師 🏆';
-            if (totalStars >= 40) return '漢字達人 🔥';
-            if (totalStars >= 20) return '漢字好手 🌟';
-            if (totalStars >= 8) return '漢字學徒 📘';
+            if (totalStars >= 2000) return '漢字大帝 👑';
+            if (totalStars >= 1600) return '漢字統帥 🎖️';
+            if (totalStars >= 1300) return '漢字將軍 ⚔️';
+            if (totalStars >= 1000) return '漢字英雄 🦸';
+            if (totalStars >= 700) return '漢字宗師 🐉';
+            if (totalStars >= 400) return '漢字大師 🏆';
+            if (totalStars >= 200) return '漢字達人 🔥';
+            if (totalStars >= 100) return '漢字好手 🌟';
+            if (totalStars >= 50) return '漢字學徒 📘';
             return '漢字小菜鳥 🐣';
         }
 
