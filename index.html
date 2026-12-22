@@ -19,27 +19,36 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInWithCustomToken, signInAnonymously, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, arrayUnion, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAnalytics, logEvent, setUserProperties } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
 
         // Firebase Config (固定連線至您的專屬專案 hanzi-learning-e565b)
         const appId = 'hanzi-learning-e565b';
         const firebaseConfig = {
             apiKey: "AIzaSyArTnvG8A4VEvS7pYVADs5AjjdY9bgDP-w",
             authDomain: "hanzi-learning-e565b.firebaseapp.com",
-            databaseURL: "https://hanzi-learning-e565b-default-rtdb.asia-southeast1.firebasedatabase.app",
+            databaseURL: "https://hanzi-learning-e565b-default-rtdb.asia-southeast1.firebasestorage.app",
             projectId: "hanzi-learning-e565b",
             storageBucket: "hanzi-learning-e565b.firebasestorage.app",
             messagingSenderId: "1047703301489",
-            appId: "1:1047703301489:web:c463968c8edc3aaf6f5ad0"
+            appId: "1:1047703301489:web:c463968c8edc3aaf6f5ad0",
+            measurementId: "G-W052DSWFXJ"
         };
 
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
         const auth = getAuth(app);
         const googleProvider = new GoogleAuthProvider();
+        let analytics = null;
+        try {
+            analytics = getAnalytics(app);
+        } catch (e) {
+            console.warn("Analytics init skipped:", e);
+        }
 
+        // 掛載 Firebase 實例與 Firestore 函式至全域，供遊戲核心腳本存取
+        window.appId = appId;
         window.db = db;
         window.auth = auth;
-        window.appId = appId;
         window.doc = doc;
         window.getDoc = getDoc;
         window.getDocs = getDocs;
@@ -49,22 +58,43 @@
         window.collection = collection;
         window.onSnapshot = onSnapshot;
 
-        // 初始化登入狀態
+        // 初始化身分驗證（避免重複呼叫，未登入時預設以匿名訪客模式啟動）
+        let authInitialized = false;
         window.initAuth = async function() {
+            if (authInitialized) return;
+            authInitialized = true;
             try {
                 if (!auth.currentUser) {
                     await signInAnonymously(auth);
                 }
-            } catch(e) {
-                console.warn("Auth initialization fallback:", e);
-                if (window.loadCloudWordBanks) window.loadCloudWordBanks();
-                if (window.listenLeaderboard) window.listenLeaderboard();
-                if (window.listenVaultLeaderboard) window.listenVaultLeaderboard();
+            } catch (e) {
+                console.warn("Anonymous auth init skipped:", e);
+            }
+        };
+
+        // 統一安全的 GA4 事件追蹤與身分屬性設定工具
+        window.trackEvent = function(eventName, params = {}) {
+            try {
+                if (analytics) {
+                    logEvent(analytics, eventName, params);
+                }
+            } catch (e) {
+                console.warn("Analytics logEvent error:", e);
+            }
+        };
+        window.setAnalyticsUserType = function(userType) {
+            try {
+                if (analytics) {
+                    setUserProperties(analytics, { user_type: userType });
+                }
+            } catch (e) {
+                console.warn("Analytics setUserProperties error:", e);
             }
         };
 
         // Google 帳號一鍵登入
         window.loginWithGoogle = async function() {
+            if (window.trackEvent) window.trackEvent('click_login_btn');
             try {
                 await signInWithPopup(auth, googleProvider);
             } catch (error) {
@@ -166,6 +196,7 @@
         }
 
         window.openUnipayModal = function(prefillEmail = '') {
+            if (window.trackEvent) window.trackEvent('open_pay_modal', { prefilled: Boolean(prefillEmail) });
             const modal = document.getElementById('unipay-modal');
             const input = document.getElementById('unipay-email-input');
             const errBox = document.getElementById('unipay-error-msg');
@@ -210,6 +241,7 @@
                 return;
             }
 
+            if (window.trackEvent) window.trackEvent('click_pay_submit', { amount: UNIPAY_BUYOUT_PRICE });
             const whitelistStatus = await checkEmailInWhitelist(targetEmail);
             if (whitelistStatus.allowed) {
                 window.closeUnipayModal();
@@ -326,6 +358,14 @@
             }
 
             window.currentUser = user;
+            if (window.setAnalyticsUserType) {
+                if (user.isAnonymous) {
+                    window.setAnalyticsUserType('guest');
+                } else {
+                    window.setAnalyticsUserType(currentUserIsSuperAdmin ? 'super_admin' : 'member');
+                    if (window.trackEvent) window.trackEvent('login_success', { is_super_admin: currentUserIsSuperAdmin });
+                }
+            }
             if (window.onUserLogin) window.onUserLogin(user);
         });
 
@@ -1097,30 +1137,32 @@
                     <div class="font-black text-purple-800 mb-1 flex items-center gap-1.5">
                         <span>🌟</span> 設計理念
                     </div>
-                    <p class="text-slate-700">為了幫助學童掌握正確漢字筆順，我們把枯燥學習轉換成有趣的捕捉「漢字怪獸」遊戲，期待孩子在享受遊戲樂趣的同時，紮實地提升寫字力！</p>
+                    <p class="text-slate-700">告別枯燥學習，讓孩子們一起來捕捉漢字怪獸吧~</p>
+                    <p>玩遊戲、學筆順，輕鬆紮實寫字力！</p>
                     </div>
 
                 <!-- 整合四大玩法說明於單一簡潔藍色框 -->
                 <div class="bg-blue-50/80 p-3.5 rounded-2xl border border-blue-200 flex flex-col gap-2.5">
                     <div>
                         <div class="font-black text-child-blue mb-0.5">✏️ 訓練模式</div>
-                        <p>輸入想學習的漢字，盡情在米字格中書寫練習，也可點擊「跟寫」或「示範」學習正確筆順。</p>
+                        <p>輸入漢字自由練習，或點「跟寫、示範」學習正確筆順。</p>
                     </div>
 
                     <div class="border-t border-blue-200/60 pt-2">
                         <div class="font-black text-child-blue mb-0.5">🎯 挑戰模式</div>
-                        <p>挑戰寫出正確筆順，成功捕獲各種屬性的「漢字怪獸」，並自動加入你的收藏寶庫！</p>
+                        <p>挑戰正確筆順，立即捕獲「漢字怪獸」加入收藏！</p>
+                        <p>重複挑戰成功還能升級怪獸!</p>
                     </div>
 
                     <div class="border-t border-blue-200/60 pt-2">
                         <div class="font-black text-child-blue mb-0.5">⚔️ 競賽模式</div>
-                        <p>選擇「初級、中級、高級」挑戰隨機怪獸，每回合有3次失誤機會，爭取最高積分並登上英雄榜！</p>
+                        <p>選定等級對戰隨機怪獸，每回合有3次機會爭取最高積分登上英雄榜！</p>
                     </div>
 
                     <div class="border-t border-blue-200/60 pt-2">
                         <div class="font-black text-child-blue mb-0.5">📖 收藏寶庫</div>
-                        <p>可查看個人等級、累積星等、積分排行與收藏的「漢字怪獸」！</p>
-                        <p class="text-purple-700 font-bold mt-1.5">※開通Google帳號登入可雲端保存所有紀錄喔！</p>
+                        <p>查看個人等級、星等、收藏與積分排行榜！</p>
+                        <p class="text-purple-700 font-bold mt-1.5">※開通Google帳號登入可雲端保存所有紀錄！</p>
                     </div>
                 </div>
             </div>
@@ -1221,6 +1263,7 @@
         let mmaRadicalMapPromise = null;
         const mmaRadicalCache = {};
         let vaultLeaderboardUnsub = null;
+        let leaderboardUnsub = null;
         let announcementUnsub = null;
 
         // =========================================================================
@@ -1914,6 +1957,14 @@
                                 updateFeedback(`神威再現!「${currentChar}」字怪獸已達滿級 LV.${MAX_CARD_LEVEL}!`, 'text-child-blue');
                             }
                             saveToVault(currentChar);
+                            if (window.trackEvent) {
+                                const mStats = getMonsterStats(currentChar);
+                                window.trackEvent('monster_capture', {
+                                    char: currentChar,
+                                    level: nextLv,
+                                    star: getCharStarRating(mStats.strokes)
+                                });
+                            }
                             speakCharacter(currentChar);
                             handleQuizSuccessEffects();
                         }
@@ -2153,6 +2204,13 @@
                 : `💥 累計錯誤 3 次，競賽結束！`;
             
             updateCompFeedback(msg);
+            if (window.trackEvent) {
+                window.trackEvent('competition_end', {
+                    level: compLevel,
+                    score: compScore,
+                    all_clear: Boolean(isAllClear)
+                });
+            }
             saveScoreToCloud(compScore, compLevel);
         }
 
@@ -2311,10 +2369,10 @@
         }
 
         function listenLeaderboard() {
-            if (!window.db) return;
+            if (!window.db || leaderboardUnsub) return;
             try {
                 const colRef = window.collection(window.db, 'artifacts', window.appId, 'public', 'data', 'leaderboard');
-                window.onSnapshot(colRef, (snapshot) => {
+                leaderboardUnsub = window.onSnapshot(colRef, (snapshot) => {
                     let allList = [];
                     snapshot.forEach(doc => allList.push(doc.data()));
                     ['easy', 'medium', 'hard'].forEach(lvl => {
@@ -2541,6 +2599,9 @@
             const trimmed = val.trim();
             if (trimmed.length > 0) {
                 const char = trimmed.charAt(trimmed.length - 1);
+                if (/^[\u4e00-\u9fa5]$/.test(char) && window.trackEvent) {
+                    window.trackEvent('char_search', { char: char, mode: currentTab });
+                }
                 loadCharacter(char);
             } else {
                 updatePromptByInput();
@@ -2885,6 +2946,9 @@
         function switchTab(tabId) {
             const targetName = tabId.replace('tab-', '');
             currentTab = targetName;
+            if (window.trackEvent) {
+                window.trackEvent('tab_view', { tab_name: targetName });
+            }
 
             if (isCompeting && targetName !== 'competition') {
                 quitCompetition();
