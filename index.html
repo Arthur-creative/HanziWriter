@@ -551,6 +551,120 @@
         .logo-bloom-complete {
             animation: sproutBloom 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
         }
+
+        /* =========================================================================
+           字卡等級養成系統（Lv.1 ~ Lv.10）流光與星等專屬呼吸光暈（GPU 加速優化版）
+           ========================================================================= */
+        @keyframes foilSweepGpu {
+            0% { transform: translate3d(-145%, 0, 0) rotate(25deg); }
+            55%, 100% { transform: translate3d(235%, 0, 0) rotate(25deg); }
+        }
+        @keyframes royalAuraOpacity {
+            0%, 100% { opacity: 0.62; }
+            50% { opacity: 1; }
+        }
+
+        /* Lv.3 一階特效：銀箔斜紋閃卡流光（平滑羽化） */
+        .foil-lv3::after {
+            content: '';
+            position: absolute;
+            top: -45%;
+            left: -45%;
+            width: 75%;
+            height: 190%;
+            background: linear-gradient(90deg,
+                rgba(255, 255, 255, 0) 0%,
+                rgba(255, 255, 255, 0.14) 22%,
+                rgba(255, 255, 255, 0.45) 38%,
+                rgba(255, 255, 255, 0.68) 50%,
+                rgba(255, 255, 255, 0.45) 62%,
+                rgba(255, 255, 255, 0.14) 78%,
+                rgba(255, 255, 255, 0) 100%);
+            pointer-events: none;
+            animation: foilSweepGpu 3s ease-in-out infinite;
+            animation-play-state: paused;
+        }
+
+        /* Lv.6 二階與 Lv.10 滿級內部流光：平滑紅金斜向流光（速度與一階一致） */
+        .foil-lv6::after,
+        .foil-lv10::after {
+            content: '';
+            position: absolute;
+            top: -45%;
+            left: -45%;
+            width: 80%;
+            height: 190%;
+            background: linear-gradient(90deg,
+                rgba(210, 200, 255, 0.05) 0%,
+                rgba(218, 200, 245, 0.5) 25%,
+                rgba(255, 255, 255, 0.78) 50%,
+                rgba(250, 220, 150, 0.6) 64%,
+                rgba(255, 180, 150, 0.18) 80%,
+                rgba(255, 255, 255, 0.1) 100%);
+            pointer-events: none;
+            animation: foilSweepGpu 3s ease-in-out infinite;
+            animation-play-state: paused;
+        }
+
+        /* 滿級星等專屬高亮度外光暈層（純 opacity GPU 動畫，零 box-shadow 重繪） */
+        .royal-aura-layer {
+            position: absolute;
+            inset: -2px;
+            border-radius: 13px;
+            pointer-events: none;
+            opacity: 0.62;
+            animation: royalAuraOpacity 2s ease-in-out infinite;
+            animation-play-state: paused;
+        }
+        .royal-aura-5 {
+            box-shadow: 0 0 6px 1.5px rgba(255, 255, 255, 1), 0 0 13px 3px rgba(253, 224, 71, 1), 0 0 20px 4px rgba(245, 158, 11, 0.72), inset 0 0 12px rgba(255, 255, 255, 0.95);
+        }
+        .royal-aura-4 {
+            box-shadow: 0 0 6px 1.5px rgba(255, 255, 255, 1), 0 0 13px 3px rgba(253, 164, 175, 1), 0 0 20px 4px rgba(244, 63, 94, 0.72), inset 0 0 12px rgba(255, 255, 255, 0.95);
+        }
+        .royal-aura-3 {
+            box-shadow: 0 0 6px 1.5px rgba(255, 255, 255, 1), 0 0 13px 3px rgba(125, 211, 252, 1), 0 0 20px 4px rgba(14, 165, 233, 0.72), inset 0 0 12px rgba(255, 255, 255, 0.95);
+        }
+        .royal-aura-2 {
+            box-shadow: 0 0 6px 1.5px rgba(255, 255, 255, 1), 0 0 13px 3px rgba(110, 231, 183, 1), 0 0 20px 4px rgba(16, 185, 129, 0.72), inset 0 0 12px rgba(255, 255, 255, 0.95);
+        }
+        .royal-aura-1 {
+            box-shadow: 0 0 6px 1.5px rgba(255, 255, 255, 1), 0 0 12px 2.5px rgba(203, 213, 225, 0.95), 0 0 18px 3.5px rgba(148, 163, 184, 0.7), inset 0 0 12px rgba(255, 255, 255, 0.95);
+        }
+        .royal-aura-0 {
+            box-shadow: 0 0 6px 1.5px rgba(224, 231, 255, 0.95), 0 0 13px 3px rgba(129, 140, 248, 0.9), 0 0 20px 4px rgba(99, 102, 241, 0.65), inset 0 0 12px rgba(199, 210, 254, 0.85);
+        }
+
+        .royal-crown-border-5 { border-color: #FACC15 !important; }
+        .royal-crown-border-4 { border-color: #FB7185 !important; }
+        .royal-crown-border-3 { border-color: #38BDF8 !important; }
+        .royal-crown-border-2 { border-color: #34D399 !important; }
+        .royal-crown-border-1 { border-color: #CBD5E1 !important; }
+        .royal-crown-border-0 { border-color: #A5B4FC !important; }
+
+        .crown-inner-frame {
+            position: absolute;
+            inset: 3px;
+            border-radius: 9px;
+            border: 1.5px solid rgba(255, 255, 255, 0.95);
+            box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.85);
+            pointer-events: none;
+        }
+        .crown-inner-frame-5 { border-color: rgba(254, 249, 195, 0.98); box-shadow: 0 0 4px rgba(253, 224, 71, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.92); }
+        .crown-inner-frame-4 { border-color: rgba(255, 228, 230, 0.98); box-shadow: 0 0 4px rgba(253, 164, 175, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.92); }
+        .crown-inner-frame-3 { border-color: rgba(224, 242, 254, 0.98); box-shadow: 0 0 4px rgba(125, 211, 252, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.92); }
+        .crown-inner-frame-2 { border-color: rgba(209, 250, 229, 0.98); box-shadow: 0 0 4px rgba(110, 231, 183, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.92); }
+        .crown-inner-frame-1 { border-color: rgba(248, 250, 252, 0.98); box-shadow: 0 0 4px rgba(203, 213, 225, 0.85), inset 0 0 8px rgba(255, 255, 255, 0.92); }
+        .crown-inner-frame-0 { border-color: rgba(199, 210, 254, 0.95); box-shadow: 0 0 4px rgba(129, 140, 248, 0.8), inset 0 0 8px rgba(199, 210, 254, 0.85); }
+
+        /* 僅在捲軸視窗可見範圍內 (.is-visible) 才播放動畫並開啟 GPU 圖層，極大化節省裝置資源 */
+        .vault-card-anim.is-visible .foil-lv3::after,
+        .vault-card-anim.is-visible .foil-lv6::after,
+        .vault-card-anim.is-visible .foil-lv10::after,
+        .vault-card-anim.is-visible .royal-aura-layer {
+            animation-play-state: running;
+            will-change: transform, opacity;
+        }
     </style>
 </head>
 <body class="min-h-screen text-slate-800 flex flex-col justify-start p-2 sm:p-4 font-sans max-w-2xl mx-auto">
@@ -1097,6 +1211,10 @@
 
         // 成就收藏字庫與排行榜快取
         const unlockedVault = new Set();
+        const vaultLevels = new Map();
+        const MAX_CARD_LEVEL = 10;
+        const CARD_LEVEL_ATK_FACTOR = 1.06;
+        let vaultCardObserver = null;
         const charStrokeCountCache = {};
         const charRadicalCache = {};
         const moeCharDataCache = {};
@@ -1786,7 +1904,15 @@
                     },
                     onComplete: function() {
                         if (currentTab === 'challenge') {
-                            updateFeedback(`恭喜!成功捕獲「${currentChar}」字怪獸，已加入收藏!`, 'text-child-blue');
+                            const prevLv = vaultLevels.get(currentChar) || 0;
+                            const nextLv = Math.min(MAX_CARD_LEVEL, prevLv + 1);
+                            if (prevLv === 0) {
+                                updateFeedback(`恭喜!成功捕獲「${currentChar}」字怪獸 (LV.1)，已加入收藏!`, 'text-child-blue');
+                            } else if (prevLv < MAX_CARD_LEVEL) {
+                                updateFeedback(`太棒了!「${currentChar}」字怪獸升上 LV.${nextLv} 啦!`, 'text-child-blue');
+                            } else {
+                                updateFeedback(`神威再現!「${currentChar}」字怪獸已達滿級 LV.${MAX_CARD_LEVEL}!`, 'text-child-blue');
+                            }
                             saveToVault(currentChar);
                             speakCharacter(currentChar);
                             handleQuizSuccessEffects();
@@ -2039,12 +2165,18 @@
         // 成就字庫儲存與同步（僅限正式 Google 登入會員寫入雲端，未登入訪客僅存於記憶體）
         async function saveToVault(char) {
             unlockedVault.add(char);
+            const curLv = vaultLevels.get(char) || 0;
+            const nextLv = Math.min(MAX_CARD_LEVEL, curLv + 1);
+            vaultLevels.set(char, nextLv);
             await ensureCharStrokeCounts([char]);
             if (window.currentUser && !window.currentUser.isAnonymous && window.db) {
                 try {
                     const userRef = window.doc(window.db, 'artifacts', window.appId, 'users', window.currentUser.uid, 'vault', 'data');
+                    const levelsObj = {};
+                    vaultLevels.forEach((lv, k) => { levelsObj[k] = lv; });
                     await window.setDoc(userRef, {
-                        unlocked: Array.from(unlockedVault)
+                        unlocked: Array.from(unlockedVault),
+                        levels: levelsObj
                     }, { merge: true });
                     await syncVaultLeaderboardRecord();
                 } catch(e) {
@@ -2134,8 +2266,20 @@
                 try {
                     const userRef = window.doc(window.db, 'artifacts', window.appId, 'users', window.currentUser.uid, 'vault', 'data');
                     const snap = await window.getDoc(userRef);
-                    if (snap.exists() && snap.data().unlocked) {
-                        snap.data().unlocked.forEach(c => unlockedVault.add(c));
+                    if (snap.exists()) {
+                        const vData = snap.data() || {};
+                        if (Array.isArray(vData.unlocked)) {
+                            vData.unlocked.forEach(c => {
+                                unlockedVault.add(c);
+                                if (!vaultLevels.has(c)) vaultLevels.set(c, 1);
+                            });
+                        }
+                        if (vData.levels && typeof vData.levels === 'object') {
+                            Object.entries(vData.levels).forEach(([ch, lv]) => {
+                                const parsed = Math.max(1, Math.min(MAX_CARD_LEVEL, Number(lv) || 1));
+                                vaultLevels.set(ch, parsed);
+                            });
+                        }
                     }
                     if (unlockedVault.size > 0) {
                         await ensureCharStrokeCounts(Array.from(unlockedVault));
@@ -2302,15 +2446,46 @@
                     ? `<div class="grid grid-cols-4 sm:grid-cols-5 gap-2 pt-1">
                         ${items.map(char => {
                             const stats = getMonsterStats(char);
+                            const lv = Math.max(1, Math.min(MAX_CARD_LEVEL, vaultLevels.get(char) || 1));
+                            let outerBorderCls = '';
+                            let innerFoilCls = '';
+                            let innerFrameHtml = '';
+                            let auraHtml = '';
+                            let animCardCls = '';
+                            let ribbonCls = 'bg-slate-700 text-white border-white/80';
+
+                            if (lv >= 10) {
+                                animCardCls = 'vault-card-anim';
+                                outerBorderCls = `royal-crown-border-${sec.star}`;
+                                innerFoilCls = 'foil-lv10';
+                                innerFrameHtml = `<div class="crown-inner-frame crown-inner-frame-${sec.star} z-10"></div>`;
+                                auraHtml = `<div class="royal-aura-layer royal-aura-${sec.star}"></div>`;
+                                ribbonCls = 'bg-gradient-to-r from-purple-600 via-fuchsia-500 to-amber-500 text-white border-amber-200 shadow-xs';
+                            } else if (lv >= 6) {
+                                animCardCls = 'vault-card-anim';
+                                innerFoilCls = 'foil-lv6';
+                                ribbonCls = 'bg-gradient-to-r from-orange-500 to-rose-600 text-white border-amber-200 shadow-xs';
+                            } else if (lv >= 3) {
+                                animCardCls = 'vault-card-anim';
+                                innerFoilCls = 'foil-lv3';
+                                ribbonCls = 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-white border-emerald-100 shadow-xs';
+                            }
+
                             return `
-                            <div onclick="previewVaultChar('${char}')" class="btn-3d ${sec.cardClass} relative p-1.5 rounded-xl flex flex-col items-center justify-between cursor-pointer hover:brightness-105 transition-transform min-h-[88px] sm:min-h-[96px]">
-                                <div class="w-full flex items-center justify-between text-[11px] sm:text-xs font-black leading-none">
+                            <div onclick="previewVaultChar('${char}')" class="btn-3d ${sec.cardClass} ${outerBorderCls} ${animCardCls} relative p-1.5 rounded-xl flex flex-col items-center justify-between cursor-pointer hover:brightness-105 transition-transform min-h-[104px] sm:min-h-[112px]">
+                                ${auraHtml}
+                                ${innerFrameHtml}
+                                <div class="${innerFoilCls} absolute inset-0 rounded-[10px] overflow-hidden pointer-events-none"></div>
+                                <div class="w-full flex items-center justify-between text-[11px] sm:text-xs font-black leading-none z-10">
                                     <span class="bg-white/85 px-1.5 py-0.5 rounded-md shadow-2xs" title="${stats.attrName}屬性（部首：${stats.radical}）">${stats.attrIcon}</span>
                                     <span class="text-[10px] font-bold opacity-75 ${sec.textClass}">${stats.radical}部</span>
                                 </div>
-                                <div class="vault-brush-font text-3xl sm:text-4xl ${sec.textClass} select-none my-0.5">${char}</div>
-                                <div class="w-full bg-slate-900/80 text-amber-200 text-[10px] sm:text-[11px] font-black px-1 py-0.5 rounded-md text-center tracking-tight truncate">
-                                 ${stats.atkText}
+                                <div class="vault-brush-font text-3xl sm:text-4xl ${sec.textClass} select-none my-0.5 z-10">${char}</div>
+                                <span class="${ribbonCls} border text-[9px] font-black px-2 py-0.2 rounded-full leading-tight -mt-0.5 mb-0.5 z-10 tracking-wide">
+                                    LV.${lv}
+                                </span>
+                                <div class="w-full bg-slate-900/80 text-amber-200 text-[10px] sm:text-[11px] font-black px-1 py-0.5 rounded-md text-center tracking-tight truncate z-10">
+                                    ${stats.atkText}
                                 </div>
                             </div>
                         `;}).join('')}
@@ -2327,6 +2502,33 @@
                     </div>
                 `;
             }).join('');
+
+            // 啟動視窗外自動暫停動畫的 IntersectionObserver
+            initVaultCardObserver(grid);
+        }
+
+        function initVaultCardObserver(scrollRoot) {
+            if (vaultCardObserver) {
+                vaultCardObserver.disconnect();
+            }
+            if (!('IntersectionObserver' in window) || !scrollRoot) {
+                document.querySelectorAll('.vault-card-anim').forEach(el => el.classList.add('is-visible'));
+                return;
+            }
+            vaultCardObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('is-visible');
+                    } else {
+                        entry.target.classList.remove('is-visible');
+                    }
+                });
+            }, {
+                root: scrollRoot,
+                rootMargin: '40px 0px',
+                threshold: 0.01
+            });
+            scrollRoot.querySelectorAll('.vault-card-anim').forEach(el => vaultCardObserver.observe(el));
         }
 
         function previewVaultChar(char) {
@@ -2574,6 +2776,7 @@
 
         window.resetLocalUserVault = function() {
             unlockedVault.clear();
+            vaultLevels.clear();
             if (currentTab === 'vault') renderVaultGrid();
         };
 
@@ -2804,10 +3007,13 @@
             const strokes = moeInfo ? moeInfo.strokes : (charStrokeCountCache[char] || 0);
             const radical = moeInfo ? moeInfo.radical : (charRadicalCache[char] || '無');
             const attr = getAttributeByRadical(radical);
-            const atkVal = strokes > 0 ? Math.round(strokes * 105 * attr.multiplier) : 0;
+            const lv = Math.max(1, Math.min(MAX_CARD_LEVEL, vaultLevels.get(char) || 1));
+            const baseAtk = strokes > 0 ? (strokes * 105 * attr.multiplier) : 0;
+            const atkVal = baseAtk > 0 ? Math.round(baseAtk * Math.pow(CARD_LEVEL_ATK_FACTOR, lv - 1)) : 0;
             return {
                 radical,
                 strokes,
+                level: lv,
                 attrName: attr.name,
                 attrIcon: attr.icon,
                 badgeClass: attr.badgeClass,
